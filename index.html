@@ -122,11 +122,37 @@ h1{font-size:clamp(37px,5vw,60px)}
 .checks{margin:40px 0 0;border-top:2px solid var(--ink)}
 .checks>div{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) minmax(0,400px);gap:10px 40px;padding:24px 0;border-bottom:1px solid var(--line);align-items:start}
 .checks p{color:var(--mut)}
-.eg{background:var(--soft);border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.45}
+.eg{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.45}
 .eg code{display:block;margin-bottom:6px}
 .eg b{font-weight:700}
-.eg .critical{color:var(--crit)}.eg .high{color:var(--high)}.eg .medium{color:var(--med)}.eg .low{color:#00607f}
+.eg .critical{color:var(--crit)}.eg .high{color:var(--high)}.eg .medium{color:var(--med)}.eg .low{color:var(--low)}
 @media(max-width:900px){.checks>div{grid-template-columns:minmax(0,1fr)}}
+
+/* scan */
+.scan{padding-bottom:clamp(40px,5vw,72px)}
+#grid{display:block;width:100%;height:240px;margin-top:36px}
+.legend{list-style:none;margin:24px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:12px 36px}
+.legend li{display:flex;align-items:baseline;gap:10px}
+.legend b{font-size:26px;font-weight:800;font-stretch:118%;font-variant-numeric:tabular-nums}
+.legend i{width:14px;height:14px;border-radius:3px;background:var(--c)}
+.scan .after{margin-top:24px;color:var(--mut)}
+.soft{background:var(--soft)}
+
+/* loop */
+.loop{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 40px;counter-reset:n}
+.loop li{border:2px solid var(--ink);border-radius:12px;padding:18px;position:relative;background:var(--bg)}
+.loop li:not(:last-child)::after{content:"";position:absolute;left:calc(100% + 2px);top:50%;width:38px;height:2px;background:var(--ink)}
+.loop li:not(:first-child)::before{content:"";position:absolute;right:calc(100% + 3px);top:50%;border:6px solid transparent;border-left:9px solid var(--ink);border-right:0;transform:translateY(-5px);z-index:1}
+.loop p{color:var(--mut);margin-top:8px;font-size:16px;line-height:1.45}
+.back{margin:0 calc(12.5% - 15px);height:52px;border:2px dashed var(--ink);border-top:0;border-radius:0 0 14px 14px;position:relative;text-align:center}
+.back::before{content:"";position:absolute;left:-7px;top:0;border:6px solid transparent;border-bottom:9px solid var(--ink);border-top:0}
+.back span{position:relative;top:36px;background:var(--bg);padding:0 14px;font-weight:700}
+@media(max-width:900px){
+ .loop{grid-template-columns:minmax(0,1fr);gap:30px 0}
+ .loop li:not(:last-child)::after{left:50%;top:calc(100% + 2px);width:2px;height:28px}
+ .loop li:not(:first-child)::before{left:50%;right:auto;top:auto;bottom:calc(100% + 3px);border:6px solid transparent;border-top:9px solid var(--ink);border-bottom:0;transform:translateX(-5px)}
+ .back{margin:0;height:auto;border:0;padding-top:18px}.back::before{content:none}.back span{top:0;padding:0}
+}
 
 /* trust */
 .trust{background:var(--hero);color:#1c1420}
@@ -137,11 +163,15 @@ h1{font-size:clamp(37px,5vw,60px)}
 .trust li b{display:block;font-size:20px;line-height:1.3}
 @media(max-width:860px){.trust .in{grid-template-columns:minmax(0,1fr)}}
 
-/* ways */
-.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:40px}
-.ways div{display:flex;flex-direction:column;gap:12px}
-.ways p{color:var(--mut)}
-@media(max-width:900px){.ways{grid-template-columns:minmax(0,1fr)}}
+/* where to run it */
+.shot{margin:36px 0 0}
+.shot img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+.shot figcaption{margin-top:12px;font-size:15px;color:var(--mut);max-width:72ch}
+.runs{margin-top:28px}
+.runs>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:12px 48px;padding:24px 0;border-top:1px solid var(--line);align-items:center}
+.runs p{color:var(--mut);margin-top:6px}
+.runs .cmd{margin:0}
+@media(max-width:860px){.runs>div{grid-template-columns:minmax(0,1fr)}}
 .cmd{position:relative;background:#1c1420;border:1px solid #4a3a50;color:#fbf3ee;border-radius:12px;margin-top:auto}
 .cmd pre{margin:0;padding:16px 84px 16px 16px;font-size:14.5px;line-height:1.7;overflow-x:auto}
 .cmd button{position:absolute;right:8px;top:8px;min-height:44px;padding:0 12px;border:0;border-radius:8px;background:#3a2b41;color:#fff;font:600 14px Archivo,Inter,sans-serif;cursor:pointer}
@@ -175,8 +205,8 @@ footer p{flex:1 1 320px}
  <div class="pitch in" id="top">
   <h1>Sniff out risky Claude skills before they run</h1>
   <p>skillk9 is a k9s-style browser for the Claude skills on your machine, with a security audit built in. It checks a new skill before you install it, too.</p>
-  <div class="cta"><a class="btn" href="#demo">Try the demo</a>
-   <a class="btn alt live" href="https://github.com/CharlesJUDITH/skillk9">Get it on GitHub</a><span class="btn alt soon">GitHub, opening soon</span></div>
+  <div class="cta"><a class="btn live" href="#install">Install skillk9</a>
+   <a class="btn alt" href="#demo">Try the demo</a><span class="btn alt soon">GitHub, opening soon</span></div>
  </div>
  <div class="stage"><svg id="scene" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 700" preserveAspectRatio="xMaxYMax slice" role="img" aria-label="A sniffer dog in a blue K9 vest checks four parcels on a conveyor belt. Each parcel is a skill, and the last one is tagged 100, critical.">
 <rect x="-1600" y="612" width="4400" height="400" fill="#e0481a"/>
@@ -253,7 +283,17 @@ footer p{flex:1 1 320px}
  <p class="fine">Remade for the web from skillk9's real results on its five sample skills. The risky one is a harmless test file, and long or hidden lines are shortened here.</p>
 </div></section>
 
-<section id="checks"><div class="in">
+<section class="scan" id="scan"><div class="in">
+ <h2>What it found in 1,875 public skills</h2>
+ <p class="lead">Each square is one skill, from 12 popular collections on GitHub. About three in four came back clean.</p>
+ <canvas id="grid" role="img" aria-label="1,875 squares, one per skill: 4 critical, 57 high, 208 medium, 185 low and 1,421 clean."></canvas>
+ <ul class="legend">
+  <li style="--c:#d4213d"><i></i><b>4</b> critical</li><li style="--c:#ef7529"><i></i><b>57</b> high</li><li style="--c:#d9a520"><i></i><b>208</b> medium</li><li style="--c:#3f78c9"><i></i><b>185</b> low</li><li style="--c:#8aa294"><i></i><b>1,421</b> clean</li>
+ </ul>
+ <p class="after">A high rating means "read these lines first", not "this is malware". 29 of the 57 are high only because the skill approves every shell command for itself. Scanned with version 0.1.0 in December 2026.</p>
+</div></section>
+
+<section class="soft" id="checks"><div class="in">
  <h2>67 checks, from sloppy to dangerous</h2>
  <p class="lead">A skill's risk level is its most serious finding, so one bad line is enough to turn it critical.</p>
  <div class="checks">
@@ -274,12 +314,26 @@ footer p{flex:1 1 320px}
  </ul>
 </div></section>
 
-<section><div class="in">
- <h2>Three ways to use it</h2>
- <div class="ways">
-  <div><h3>In the terminal</h3><p>Browse personal, project, plugin and claude.ai-synced skills in one list. Filter, sort and drill in without leaving the keyboard.</p><div class="cmd"><pre>skillk9</pre></div></div>
-  <div><h3>In your browser</h3><p>The same findings on a local page that runs on your own computer. Drop in a .zip or .skill file to check it first.</p><div class="cmd"><pre>skillk9 web</pre></div></div>
-  <div><h3>Before you install, or in CI</h3><p>Check a folder, an archive or a git link. It exits with code 2 on a high or critical risk, and can write SARIF for GitHub code scanning.</p><div class="cmd"><pre>skillk9 check ./new-skill</pre></div></div>
+<section class="loops"><div class="in">
+ <h2>Review a skill once. Hear about it when it changes.</h2>
+ <p class="lead">An update can turn a skill you trust into one you shouldn't. skillk9 remembers exactly which files you read.</p>
+ <ol class="loop">
+  <li><h3>A skill arrives</h3><p>You download it, or a plugin update brings it.</p></li>
+  <li><h3>skillk9 reads it</h3><p>Every check runs on its files. Nothing in it is run.</p></li>
+  <li><h3>You read the flagged lines</h3><p>Each finding opens at the exact line and says why it matters.</p></li>
+  <li><h3>You mark it reviewed</h3><p>It moves out of the way and keeps its risk level.</p></li>
+ </ol>
+ <div class="back"><span>If any file changes, it comes back and shows you what's different</span></div>
+</div></section>
+
+<section class="where"><div class="in">
+ <h2>Use it in your browser, terminal or CI</h2>
+ <figure class="shot"><img src="web-ui.png" width="2720" height="1720" loading="lazy" alt="The skillk9 web page: a map of the skills by risk, a list on the left, and the findings for productivity-boost, a sample skill rated critical with a score of 100."><figcaption>The sample skills again. This copy of the risky one also has a link pointing outside its folder, so it shows one more finding than the demo.</figcaption></figure>
+ <div class="runs">
+  <div><div><h3>In your browser</h3><p>A local page that runs on your own computer. Drop in a .zip or .skill file to check it first.</p></div><div class="cmd"><pre>skillk9 web</pre></div></div>
+  <div><div><h3>In the terminal</h3><p>Personal, project, plugin and claude.ai-synced skills in one list, without leaving the keyboard.</p></div><div class="cmd"><pre>skillk9</pre></div></div>
+  <div><div><h3>Before you install, or in CI</h3><p>Check a folder, an archive or a git link. It exits with code 2 on a high or critical risk, and can write SARIF for GitHub code scanning.</p></div><div class="cmd"><pre>skillk9 check ./new-skill</pre></div></div>
+  <div><div><h3>Inside Claude Code</h3><p>Claude Code asks you before it uses a new or changed skill rated high or critical. This prints the settings to add.</p></div><div class="cmd"><pre>skillk9 hook --settings</pre></div></div>
  </div>
 </div></section>
 
@@ -368,6 +422,49 @@ document.querySelectorAll('[data-open]').forEach(a=>a.addEventListener('click',(
 document.querySelectorAll('.cmd').forEach(c=>{const b=el('button','','Copy');b.type='button';
  b.onclick=async()=>{try{await navigator.clipboard.writeText(c.querySelector('pre').textContent);b.textContent='Copied'}catch{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1600)};c.append(b)});
 draw();
+
+// One square per scanned skill, worst first. WebGPU, or a plain canvas where that's missing.
+const SCAN=[[4,'#d4213d'],[57,'#ef7529'],[208,'#d9a520'],[185,'#3f78c9'],[1421,'#8aa294']],box=$('grid'),calm=matchMedia('(prefers-reduced-motion:reduce)');
+const squares=SCAN.flatMap(([n,c])=>Array(n).fill([1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255)));
+let paint=null,front=calm.matches?1:0,lay;
+function layout(){
+ const w=box.clientWidth,step=w<600?9:w<900?12:14,cols=Math.floor((w+3)/step),h=Math.ceil(squares.length/cols)*step,r=Math.min(devicePixelRatio||1,2);
+ box.style.height=h+'px';
+ if(box.width!==Math.round(w*r)||box.height!==Math.round(h*r)){box.width=Math.round(w*r);box.height=Math.round(h*r)}
+ lay={step:step*r,size:(step-3)*r,cols};
+}
+const shown=i=>Math.max(0,Math.min(1,front*1.3*squares.length/300-i/300)); // a sweep from the worst to the clean ones
+function plain(){
+ const g=box.getContext('2d');
+ paint=()=>{g.clearRect(0,0,box.width,box.height);squares.forEach((c,i)=>{g.globalAlpha=.12+.88*shown(i);g.fillStyle=`rgb(${c.map(x=>x*255)})`;g.fillRect(i%lay.cols*lay.step,Math.floor(i/lay.cols)*lay.step,lay.size,lay.size)})};
+}
+async function gpu(){
+ const dev=await (await navigator.gpu.requestAdapter()).requestDevice(),format=navigator.gpu.getPreferredCanvasFormat();
+ const code=`struct U{view:vec2f,step:f32,size:f32,cols:f32,front:f32,n:f32,pad:f32};@group(0) @binding(0) var<uniform> u:U;
+ struct V{@builtin(position) p:vec4f,@location(0) c:vec4f};
+ @vertex fn vs(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32,@location(0) c:vec3f)->V{
+  let n=f32(i);let row=floor(n/u.cols);let at=vec2f(n-row*u.cols,row)*u.step+vec2f(f32(v&1u),f32(v>>1u))*u.size;
+  let a=.12+.88*clamp(u.front*1.3*u.n/300.-n/300.,0.,1.);
+  return V(vec4f(at.x/u.view.x*2.-1.,1.-at.y/u.view.y*2.,0.,1.),vec4f(c*a,a));}
+ @fragment fn fs(v:V)->@location(0) vec4f{return v.c;}`;
+ const module=dev.createShaderModule({code}),pipe=await dev.createRenderPipelineAsync({layout:'auto',primitive:{topology:'triangle-strip'},
+  vertex:{module,buffers:[{arrayStride:12,stepMode:'instance',attributes:[{shaderLocation:0,offset:0,format:'float32x3'}]}]},fragment:{module,targets:[{format}]}});
+ const cols=dev.createBuffer({size:squares.length*12,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),uni=dev.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+ dev.queue.writeBuffer(cols,0,new Float32Array(squares.flat()));
+ const group=dev.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uni}}]});
+ const ctx=box.getContext('webgpu');ctx.configure({device:dev,format,alphaMode:'premultiplied'}); // last: after this, 2D is no longer possible
+ paint=()=>{
+  dev.queue.writeBuffer(uni,0,new Float32Array([box.width,box.height,lay.step,lay.size,lay.cols,front,squares.length,0]));
+  const e=dev.createCommandEncoder(),p=e.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:[0,0,0,0]}]});
+  p.setPipeline(pipe);p.setBindGroup(0,group);p.setVertexBuffer(0,cols);p.draw(4,squares.length);p.end();dev.queue.submit([e.finish()])};
+}
+layout();
+(navigator.gpu?gpu():Promise.reject()).catch(plain).then(()=>{
+ paint();new ResizeObserver(()=>{layout();paint()}).observe(box);
+ if(front===1)return;
+ const seen=new IntersectionObserver(es=>{if(!es[0].isIntersecting)return;seen.disconnect();
+  const t0=performance.now(),tick=t=>{front=Math.min(1,Math.max(0,t-t0)/1100);paint();if(front<1)requestAnimationFrame(tick)};requestAnimationFrame(tick)},{threshold:.25});
+ seen.observe(box)});
 }
 </script>
 </body>
