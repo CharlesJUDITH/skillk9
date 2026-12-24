@@ -35,12 +35,23 @@ func Cleanup() {
 	fetched = nil
 }
 
-// ScanInstalled audits every installed skill.
+// ScanInstalled audits every installed skill, and the plugins themselves.
 func ScanInstalled(o Options) []*audit.Report {
-	var rs []*audit.Report
-	for _, f := range discover.Discover(o.Cwd, o.Extra, o.Deep, o.Plugins) {
-		rs = append(rs, audit.AuditSkill(f.Dir, f.Source, ""))
+	skills := discover.Discover(o.Cwd, o.Extra, o.Deep, o.Plugins)
+	var plugins []discover.Plugin
+	if o.Plugins {
+		plugins = discover.Plugins()
 	}
+	rs := make([]*audit.Report, len(plugins)+len(skills))
+	audit.Parallel(len(rs), func(i int) {
+		if i < len(plugins) { // these take longest, so they go first
+			p := plugins[i]
+			rs[i] = audit.AuditPlugin(p.Dir, p.Name, p.Source, "", p.Skills, p.Entry)
+			return
+		}
+		f := skills[i-len(plugins)]
+		rs[i] = audit.AuditSkill(f.Dir, f.Source, "")
+	})
 	audit.SortReports(rs)
 	return rs
 }
@@ -61,7 +72,15 @@ func AuditSource(src string, keep, allowFileGit bool) ([]*audit.Report, error) {
 		}
 		rs = append(rs, r)
 	}
-	if len(dirs) == 0 {
+	plugins := discover.FindPlugins(f.Root)
+	for _, p := range plugins {
+		r := audit.AuditPlugin(p.Dir, p.Name, "pre-install", src, p.Skills, p.Entry)
+		if rel, _ := filepath.Rel(f.Root, p.Dir); rel != "." {
+			r.Origin = src + " :: " + filepath.ToSlash(rel)
+		}
+		rs = append(rs, r)
+	}
+	if len(rs) == 0 {
 		rs = append(rs, audit.AuditSkill(f.Root, "pre-install", src))
 	}
 	audit.SortReports(rs)

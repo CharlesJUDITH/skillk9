@@ -13,9 +13,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -130,6 +133,37 @@ func (c *collector) add(rule, title string, sev Severity, cat, file string, line
 	if file != "" {
 		c.byKey[key] = f
 	}
+}
+
+// merge takes over a finding from another collector.
+func (c *collector) merge(f *Finding) {
+	if old, ok := c.byKey[[2]string{f.Rule, f.File}]; ok && f.File != "" {
+		lines := f.Lines
+		if f.Severity > old.Severity {
+			old.Title, old.Severity, old.Line, old.Evidence, old.Detail = f.Title, f.Severity, f.Line, f.Evidence, f.Detail
+		}
+		old.Occurrences += f.Occurrences
+		for _, l := range lines {
+			old.addLine(l)
+		}
+		return
+	}
+	c.items = append(c.items, f)
+	c.byKey[[2]string{f.Rule, f.File}] = f
+}
+
+// Parallel calls fn for 0 to n-1, a few at a time.
+func Parallel(n int, fn func(int)) {
+	var wg sync.WaitGroup
+	next := atomic.Int64{}
+	for range min(n, runtime.GOMAXPROCS(0), 8) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				fn(i)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func trim(s string) string {
@@ -403,6 +437,16 @@ func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int,
 			"Long skills eat context. Move detail into referenced files.")
 	}
 
+	checkPermissions(fm, f, c)
+	bg := strings.ToLower(str(fm["background"]))
+	if strings.EqualFold(str(fm["context"]), "fork") && bg != "false" && bg != "no" && bg != "0" && bg != "off" {
+		c.add("PRM007", "Runs as a background subagent", Info, "permissions", f, 1, "",
+			"Background forked skills edit files outside /rewind checkpoints.")
+	}
+}
+
+// checkPermissions looks at what a skill or command approves for itself.
+func checkPermissions(fm map[string]any, f string, c *collector) {
 	for _, t := range SplitTools(fm["allowed-tools"]) {
 		base, scope := t, ""
 		if i := strings.Index(t, "("); i >= 0 {
@@ -431,11 +475,6 @@ func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int,
 		c.add("PRM006", "Registers hooks", High, "permissions", f, 1, strings.Join(strings.Fields(string(ev)), " "),
 			"Hooks run shell commands on tool events while the skill is active, outside your normal prompts.")
 	}
-	bg := strings.ToLower(str(fm["background"]))
-	if strings.EqualFold(str(fm["context"]), "fork") && bg != "false" && bg != "no" && bg != "0" && bg != "off" {
-		c.add("PRM007", "Runs as a background subagent", Info, "permissions", f, 1, "",
-			"Background forked skills edit files outside /rewind checkpoints.")
-	}
 }
 
 // scanCode runs the code rules and returns the ones that hit live code (not a comment or a list).
@@ -452,13 +491,10 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 	if len(active) == 0 {
 		return hits
 	}
-	lines := logicalLines(text, ctx.lang)
+	lines := windows(logicalLines(text, ctx.lang))
 	first := true // still on the block's first non-blank line
 	for i, l := range lines {
 		line := l.text
-		if len(line) > maxLineLen {
-			line = line[:maxLineLen]
-		}
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -879,6 +915,9 @@ func AuditSkill(root, source, origin string) *Report {
 			continue
 		}
 		text = strings.ReplaceAll(text, "\r\n", "\n")
+		if fe.Kind == "script" || fe.Kind == "markdown" {
+			noteCutOff(e, c)
+		}
 		switch {
 		case e.rel == "SKILL.md":
 			scanMarkdown(body, e.rel, c, bodyStart-1)
@@ -899,11 +938,7 @@ func AuditSkill(root, source, origin string) *Report {
 			scanHiddenInCode(text, e.rel, c, true)
 		}
 		if fe.Kind == "script" || fe.Kind == "text" {
-			for _, u := range urlRe.FindAllString(text, -1) {
-				h := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
-				h = strings.SplitN(strings.SplitN(h, "/", 2)[0], ":", 2)[0]
-				hosts[h] = true
-			}
+			collectHosts(text, hosts)
 		}
 	}
 	if total > MaxTotalBytes {
@@ -917,25 +952,8 @@ func AuditSkill(root, source, origin string) *Report {
 			}
 		}
 	}
-	if len(hosts) > 0 {
-		var hs []string
-		for h := range hosts {
-			hs = append(hs, h)
-		}
-		sort.Strings(hs)
-		if len(hs) > 20 {
-			hs = hs[:20]
-		}
-		c.add("NET900", "Hosts referenced by code", Info, "network", "", 0, strings.Join(hs, ", "),
-			"Every host that scripts mention. Check that each one belongs to the service the skill claims to use.")
-	}
+	addHosts(hosts, c)
 
-	findings := make([]Finding, 0, len(c.items))
-	for _, f := range c.items {
-		findings = append(findings, *f)
-	}
-	SortFindings(findings)
-	score, level := Score(findings)
 	name := str(fm["name"])
 	if name == "" {
 		name = filepath.Base(shown)
@@ -950,9 +968,43 @@ func AuditSkill(root, source, origin string) *Report {
 		files = []FileEntry{}
 	}
 	r := &Report{ID: SkillID(shown, source), Name: name, Description: str(fm["description"]), Root: shown, Source: source,
-		Origin: origin, Frontmatter: fm, Files: files, Findings: findings, TotalSize: total, Score: score, Level: level,
-		ScannedAt: time.Now().UTC().Format(time.RFC3339)}
+		Origin: origin, Frontmatter: fm, Files: files, TotalSize: total}
+	r.finish(c)
+	return r
+}
+
+// finish fills in what follows from the findings and files.
+func (r *Report) finish(c *collector) {
+	r.Findings = make([]Finding, 0, len(c.items))
+	for _, f := range c.items {
+		r.Findings = append(r.Findings, *f)
+	}
+	SortFindings(r.Findings)
+	r.Score, r.Level = Score(r.Findings)
+	r.ScannedAt = time.Now().UTC().Format(time.RFC3339)
 	r.countSeverities()
 	r.Fingerprint, _ = Fingerprint(r)
-	return r
+}
+
+// addHosts lists every host that code mentions.
+func addHosts(hosts map[string]bool, c *collector) {
+	if len(hosts) > 0 {
+		var hs []string
+		for h := range hosts {
+			hs = append(hs, h)
+		}
+		sort.Strings(hs)
+		if len(hs) > 20 {
+			hs = hs[:20]
+		}
+		c.add("NET900", "Hosts referenced by code", Info, "network", "", 0, strings.Join(hs, ", "),
+			"Every host that scripts mention. Check that each one belongs to the service it claims to use.")
+	}
+}
+
+func collectHosts(text string, hosts map[string]bool) {
+	for _, u := range urlRe.FindAllString(text, -1) {
+		h := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+		hosts[strings.SplitN(strings.SplitN(h, "/", 2)[0], ":", 2)[0]] = true
+	}
 }

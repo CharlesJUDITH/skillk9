@@ -75,9 +75,11 @@ func projectDirs(start string) []string {
 	return out
 }
 
-func pluginRoots(home string) [][2]string {
+type pluginRoot struct{ name, market, dir string }
+
+func pluginRoots(home string) []pluginRoot {
 	plugins := filepath.Join(home, "plugins")
-	var found [][2]string
+	var found []pluginRoot
 	if b, err := os.ReadFile(filepath.Join(plugins, "installed_plugins.json")); err == nil {
 		var doc map[string]any
 		if json.Unmarshal(b, &doc) == nil {
@@ -101,7 +103,8 @@ func pluginRoots(home string) [][2]string {
 				for _, e := range entries {
 					if m, ok := e.(map[string]any); ok {
 						if p, ok := m["installPath"].(string); ok && p != "" {
-							found = append(found, [2]string{strings.SplitN(k, "@", 2)[0], p})
+							name, market, _ := strings.Cut(k, "@")
+							found = append(found, pluginRoot{name, market, p})
 						}
 					}
 				}
@@ -110,6 +113,7 @@ func pluginRoots(home string) [][2]string {
 	}
 	if len(found) == 0 {
 		cache := filepath.Join(plugins, "cache")
+		seen := map[string]bool{}
 		_ = filepath.WalkDir(cache, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
 				return nil
@@ -118,8 +122,14 @@ func pluginRoots(home string) [][2]string {
 			if len(strings.Split(rel, string(os.PathSeparator))) > 6 {
 				return filepath.SkipDir
 			}
-			if d.Name() == "skills" {
-				found = append(found, [2]string{filepath.Base(filepath.Dir(p)), filepath.Dir(p)})
+			if dir := filepath.Dir(p); (d.Name() == "skills" || d.Name() == "hooks" || d.Name() == ".claude-plugin") && !seen[dir] {
+				if _, err := os.Stat(filepath.Join(p, "marketplace.json")); err == nil {
+					if _, err := os.Stat(filepath.Join(p, "plugin.json")); err != nil {
+						return nil
+					}
+				}
+				seen[dir] = true
+				found = append(found, pluginRoot{filepath.Base(dir), "", dir})
 				return filepath.SkipDir
 			}
 			return nil
@@ -159,7 +169,7 @@ func Locations(cwd string, extra []string, deep, plugins bool) []Location {
 	}
 	if plugins {
 		for _, pr := range pluginRoots(home) {
-			locs = append(locs, Location{"plugin:" + pr[0], filepath.Join(pr[1], "skills")})
+			locs = append(locs, pluginSkillLocations(pr)...)
 		}
 	}
 	all := append([]string{}, extra...)

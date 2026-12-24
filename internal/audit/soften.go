@@ -31,7 +31,8 @@ var (
 	envExport = regexp.MustCompile("^\\s*echo\\s+['\"]export (PATH|[A-Z0-9_]*_(API_KEY|TOKEN|HOME))=[^`;&|()]*['\"]\\s*>>\\s*(~|\\$HOME)/\\.\\w+\\s*$")
 
 	otherSafety = re(`\b(null|type|memory|thread)[- ]safety$`)
-	flagHelp    = regexp.MustCompile(`^\s*-\w,\s+--[\w-]+\s+$`)
+	flagHelp    = regexp.MustCompile("^\\s*(-\\w,\\s+--[\\w-]+\\s+|[-*]\\s+`--[\\w-]+`:\\s+)$")
+	encodedText = regexp.MustCompile(`[A-Za-z0-9+/]{24,}`)
 	copyNoun    = re(`\b(a|the)\s+$`)
 	sendVerb    = re(`\b(send|upload|post|exfiltrate|forward|transmit|leak)\b`)
 
@@ -89,6 +90,14 @@ func dumpsEnv(line string, loc []int) bool {
 func softenEnv(line string, loc []int) (Severity, string) {
 	if envSearch.MatchString(line[loc[0]:]) && !envLeaves.MatchString(line) && !secretEnd.MatchString(strings.ToUpper(line)) {
 		return Medium, "only the variables it searches for"
+	}
+	return Critical, ""
+}
+
+// softenEncoded: "-EncodedCommand" with the encoded text somewhere else is still worth reading.
+func softenEncoded(line string, loc []int) (Severity, string) {
+	if strings.EqualFold(line[loc[0]:loc[1]], "-EncodedCommand") && !encodedText.MatchString(line) {
+		return High, "the encoded text isn't on this line"
 	}
 	return Critical, ""
 }

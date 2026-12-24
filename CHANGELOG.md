@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Plugins are audited too: hooks, MCP and language servers, background commands, modules, install
+  scripts, `bin/`, agents, commands and output styles, plus the bundled scripts they lead to.
+- Each plugin has its own row, risk level and review. The web UI shows what it adds and when each
+  part runs, and lists its skills; sorting by source groups skills under their plugin.
+- `check` audits a plugin or a whole marketplace before you install it. This can make a `check` in
+  CI stricter for a repository that contains a plugin.
+- The Claude Code hook also reports new and changed plugins when a session starts.
+- New rules: `HOK001`, `HOK002`, `MCP001` to `MCP003`, `MON001`, `MOD001`, `LSP001`, `PKG001` to
+  `PKG003`, `PTH001`, `PTH002`, `PLG001` to `PLG005` and `SIZ004`.
+- Fixed: commands more than 5,000 characters into a line weren't checked.
+- Skill folders named in a plugin's manifest are found, not only `skills/`.
+- Scans run in parallel.
+
 ## 0.1.0 (2026-12-24)
 
 - First release, as a single Go binary for macOS, Linux and Windows.

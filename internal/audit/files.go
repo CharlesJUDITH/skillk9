@@ -37,6 +37,9 @@ func ReadScanned(r *Report, fe FileEntry, limit int64) ([]byte, error) {
 
 // ReadFile reads a file of a scanned skill for display. It refuses links and paths outside the skill.
 func ReadFile(r *Report, rel string, limit int64) (string, error) {
+	if r.Kind == KindPlugin && (rel == OtherFiles || rel == entryPath) {
+		return "[not a single file: this entry only tells skillk9 when something in it changes]", nil
+	}
 	root, err := filepath.EvalSymlinks(r.Root)
 	if err != nil {
 		root = r.Root

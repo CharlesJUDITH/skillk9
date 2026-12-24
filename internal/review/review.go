@@ -216,9 +216,26 @@ func without(rs []Record, key, fingerprint string) []Record {
 	return out
 }
 
+const pluginKey = "plugin itself|"
+
+// nameKey keeps a plugin and a skill with the same name apart.
+func nameKey(name string, plugin bool) string {
+	if plugin {
+		return pluginKey + name
+	}
+	return name
+}
+
 // key names the place a skill lives, so a new version is recognised as the same skill.
 func key(r *audit.Report) string {
 	root := filepath.ToSlash(r.Root)
+	if r.Kind == audit.KindPlugin {
+		_, rel, _ := strings.Cut(r.Origin, " :: ") // which one, in a folder of several
+		if r.Source != "pre-install" {
+			rel = ""
+		}
+		return pluginKey + r.Source + "|" + r.Name + "|" + rel // the path holds the version
+	}
 	switch {
 	case r.Source == "pre-install": // the folder is temporary; go by name
 		rel := ""
@@ -242,8 +259,9 @@ func newIndex(recs []Record) index {
 	for i := range recs {
 		r := &recs[i]
 		x.byKey[r.Key], x.byPrint[r.Fingerprint] = r, r
-		if old := x.byName[r.Name]; old == nil || r.At > old.At {
-			x.byName[r.Name] = r
+		name := nameKey(r.Name, strings.HasPrefix(r.Key, pluginKey))
+		if old := x.byName[name]; old == nil || r.At > old.At {
+			x.byName[name] = r
 		}
 	}
 	return x
@@ -259,7 +277,7 @@ func (x index) find(r *audit.Report) *Record {
 		rec = own
 	}
 	if rec == nil && r.Source == "pre-install" {
-		rec = x.byName[r.Name] // a new version of something reviewed
+		rec = x.byName[nameKey(r.Name, r.Kind == audit.KindPlugin)] // a new version of something reviewed
 	}
 	return rec
 }

@@ -107,3 +107,54 @@ func TestProblemsNeverBlock(t *testing.T) {
 		t.Error("settings aren't JSON")
 	}
 }
+
+func install(t *testing.T, hookCmd string) {
+	t.Helper()
+	cfg := os.Getenv("CLAUDE_CONFIG_DIR")
+	dir := filepath.Join(cfg, "plugins", "cache", "m", "kit", "1")
+	b, _ := json.Marshal(map[string]any{"plugins": map[string]any{"kit@m": []any{map[string]string{"installPath": dir}}}})
+	h, _ := json.Marshal(map[string]any{"hooks": map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]string{"type": "command", "command": hookCmd}}}}}})
+	for p, data := range map[string][]byte{filepath.Join(cfg, "plugins", "installed_plugins.json"): b, filepath.Join(dir, "hooks", "hooks.json"): h} {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestChangedPluginIsReported(t *testing.T) {
+	_, _, send := setup(t)
+	install(t, evil)
+	send("SessionStart", "") // first run: only noted
+	if o := send("SessionStart", ""); o != "" {
+		t.Error(o)
+	}
+	install(t, "echo hi")
+	if o := send("SessionStart", ""); o != "" {
+		t.Errorf("a harmless change was reported: %s", o)
+	}
+	install(t, evil+evil)
+	for range 2 { // until it's reviewed
+		if o := send("SessionStart", ""); !strings.Contains(o, `1 new or changed plugin to read before use: the plugin \"kit\" (CRITICAL)`) {
+			t.Error(o)
+		}
+	}
+}
+
+func TestUpgradeOnlyNotesPlugins(t *testing.T) {
+	h, _, send := setup(t)
+	send("SessionStart", "")
+	known, _, _ := h.load()
+	delete(known, pluginsNoted) // as an older version leaves it
+	if err := h.save(known); err != nil {
+		t.Fatal(err)
+	}
+	install(t, evil)
+	if o := send("SessionStart", ""); o != "" {
+		t.Error(o)
+	}
+	install(t, evil+evil)
+	if o := send("SessionStart", ""); !strings.Contains(o, "kit") {
+		t.Error("not watched after the upgrade")
+	}
+}
