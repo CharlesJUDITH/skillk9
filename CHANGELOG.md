@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-24)
 
 - First release, as a single Go binary for macOS, Linux and Windows.
 - Audit engine with format, permission, script, prompt-injection and file checks.
