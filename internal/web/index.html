@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skillk9</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff6430'/%3E%3Cg transform='translate(5 5) scale(.84)'%3E%3Cpath d='M12 14C4 14 3 34 9 44c4 6 10 2 11-6zM52 14c8 0 9 20 3 30-4 6-10 2-11-6z' fill='%234a2f38'/%3E%3Cpath d='M32 8c14 0 21 8 21 22 0 16-9 28-21 28S11 46 11 30C11 16 18 8 32 8z' fill='%232b1a20'/%3E%3Cpath d='M32 32c9 0 13 7 13 13 0 8-6 13-13 13s-13-5-13-13c0-6 4-13 13-13z' fill='%23ffb36b'/%3E%3Cellipse cx='32' cy='38' rx='7' ry='5' fill='%230d080f'/%3E%3Ccircle cx='22' cy='27' r='3.5' fill='%23fff'/%3E%3Ccircle cx='42' cy='27' r='3.5' fill='%23fff'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="claude:search" content="A security audit console for Claude skills. It maps every skill by risk, and opens each one to show its findings by severity, which files cause them, its files with flagged lines annotated, and its frontmatter. It can audit a folder, zip or git link before installing.">
+<style>
+/* Design rules live in docs/DESIGN.md. The main one: colour only ever means risk. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f1f3f3,#1a1e20);--surface:light-dark(#ffffff,#22272a);--sunk:light-dark(#e6e9e9,#14181a);
+ --ink:light-dark(#14191b,#eaeeee);--mut:light-dark(#545e62,#a3adb0);--line:light-dark(#d5dada,#363d41);--hover:light-dark(#e9eded,#2b3135);
+ --crit:light-dark(#b01c2e,#ff8a8f);--high:light-dark(#a8440a,#ff9f5a);--med:light-dark(#7d5a00,#ecc24d);--low:light-dark(#2a5d9f,#8bbcf5);--clean:light-dark(#3b6350,#9dbcac);--info:var(--mut);
+ --m-crit:light-dark(#d3243a,#ff4d5e);--m-high:light-dark(#ee7326,#ff8236);--m-med:light-dark(#d9a51d,#e2b53a);--m-low:light-dark(#3a70b5,#5f9ce6);--m-clean:light-dark(#8aa195,#52665c);--m-info:light-dark(#8a9498,#6d777b);
+ --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ --ease:cubic-bezier(.2,.7,.2,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow-x:clip}
+h1,h2,h3,p,dl,dd,ol,ul{margin:0;padding:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0;text-align:left}
+code,.mono{font-family:var(--mono);font-size:13px}
+code{overflow-wrap:anywhere}
+.num{font-variant-numeric:tabular-nums}
+.mut{color:var(--mut)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sq{width:12px;height:12px;border-radius:3px;flex:none;display:inline-block;background:var(--c)}.info .sq{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+.done .sq{background:color-mix(in srgb,var(--c) 25%,transparent);box-shadow:inset 0 0 0 1.5px var(--c)}
+.critical{--c:var(--m-crit);--t:var(--crit)}.high{--c:var(--m-high);--t:var(--high)}.medium{--c:var(--m-med);--t:var(--med)}.low{--c:var(--m-low);--t:var(--low)}.clean{--c:var(--m-clean);--t:var(--clean)}.info{--c:var(--m-info);--t:var(--info)}
+.lv{color:var(--t);font-weight:600}
+.btn{min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-weight:500;white-space:nowrap;transition:background-color .15s var(--ease),transform .15s var(--ease)}
+.btn:hover{background:var(--hover)}.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.pri:hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
+.btn:disabled{opacity:.55;cursor:progress;transform:none}
+.link{font-weight:500;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--mut);min-height:32px}
+.link:hover{text-decoration-color:var(--ink)}
+kbd{font:12px var(--mono);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--mut)}
+
+.demo{background:var(--ink);color:var(--bg);font-size:14px;padding:8px 24px;display:flex;gap:12px;flex-wrap:wrap}
+.shell{height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+header{display:flex;gap:8px;align-items:center;padding:12px 24px}
+h1{font-size:20px;font-weight:600;line-height:1.2;display:flex;align-items:center;gap:10px}
+h1 svg{flex:none}.ear{fill:light-dark(#4a2f38,#94707c)}.head{fill:light-dark(#2b1a20,#654852)}
+header p{color:var(--mut);margin:0 auto 0 12px}
+
+.over{padding:0 24px 16px;border-bottom:1px solid var(--line)}
+.mapbox{position:relative;height:84px;margin-bottom:12px}
+.mapbox canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;touch-action:manipulation}
+.tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:4px 10px;font-size:13px;white-space:nowrap;top:0;left:0}
+.levels{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);transition:background-color .15s var(--ease)}
+.pill:hover{background:var(--hover)}
+.pill b{font-weight:600}
+.pill[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.pill:disabled{opacity:.5;cursor:default;background:none}
+.shown{margin-left:auto;color:var(--mut)}
+
+main{display:grid;grid-template-columns:320px minmax(0,1fr);min-height:0}
+aside{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.find{padding:12px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.search{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.search:focus-within{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.search input{border:0;background:none;flex:1;min-height:38px;outline:none;width:100%}
+select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 8px}
+#list{overflow:auto;flex:1;padding:0 8px 16px;scrollbar-gutter:stable}
+.group{font-size:13px;color:var(--mut);font-weight:500;padding:16px 8px 6px}
+.item{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;border-radius:8px;padding:6px 8px;min-height:48px;content-visibility:auto;contain-intrinsic-size:auto 48px}
+.item:hover{background:var(--hover)}
+.item[aria-current=true]{background:var(--ink);color:var(--bg)}
+.item[aria-current=true] .src{color:inherit;opacity:.8}
+.item:focus-visible{outline-offset:-2px}
+.item[aria-current=true]:focus-visible{outline-color:var(--bg);outline-offset:-4px}
+.nm,.src{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm{font-weight:500;line-height:1.35}.src{font-size:13px;color:var(--mut);line-height:1.35}
+.score{font-weight:600}
+.keys{border-top:1px solid var(--line);padding:10px 16px;font-size:13px;color:var(--mut)}
+
+.detail{overflow:auto;padding:24px 32px 48px;min-height:0;outline:none}
+.inner{max-width:1200px}
+h2{font-size:28px;line-height:1.15;font-weight:600;text-wrap:balance;overflow-wrap:anywhere}
+.desc{color:var(--mut);max-width:72ch;margin-top:8px;text-wrap:pretty}
+.desc.clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.verdict{margin-top:20px;display:flex;align-items:baseline;gap:8px 16px;flex-wrap:wrap}
+.verdict .lv{font-size:18px}
+.sum{margin-top:12px}
+.scale{display:flex;gap:2px}.scale div{height:12px;background:var(--sunk);overflow:hidden}.scale div:first-child{border-radius:4px 0 0 4px}.scale div:last-child{border-radius:0 4px 4px 0}.scale i{display:block;height:100%;background:var(--c)}
+.why-score{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:8px}
+.why-score button{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;font:13px var(--mono);transition:background-color .15s var(--ease)}
+.why-score button:hover{background:var(--sunk)}
+.rev{margin-top:20px;padding:12px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap}
+.rev>div{flex:1 1 280px}.rev p{text-wrap:pretty}.rev ul{list-style:none;margin-top:8px;display:grid;gap:2px}
+.rev form{display:flex;gap:8px;flex:1 1 100%;flex-wrap:wrap}
+.rev input{flex:1 1 240px;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px}
+.new{font-weight:600;border:1px solid currentColor;border-radius:4px;padding:0 6px;margin-right:8px;font-size:13px}
+.diff{position:relative}.diff .ln.add{background:var(--sunk);font-weight:600}.diff .ln.del{color:var(--mut);text-decoration:line-through}
+.diff .ln.gap{color:var(--mut)}.diff .op{display:inline-block;width:2ch;text-decoration:none}
+.warn{padding:0 0 12px;color:var(--crit)}
+.facts{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:20px}
+.facts dt{font-size:13px;color:var(--mut)}.facts dd{overflow-wrap:anywhere}
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);margin-top:28px;overflow-x:auto}
+.tabs button{min-height:44px;color:var(--mut);font-weight:500;flex:none;box-shadow:inset 0 -2px transparent}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -2px var(--ink)}
+.tabs button:focus-visible{outline-offset:-2px}
+#tabBody{padding-top:16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+
+.f{border-bottom:1px solid var(--line)}
+.f>h3{font:inherit}
+.f>h3>button{display:grid;grid-template-columns:12px 72px minmax(0,1fr) minmax(0,auto);gap:12px;align-items:baseline;width:100%;padding:12px 8px;min-height:48px;border-radius:8px}
+.f>h3>button:hover{background:var(--hover)}
+.f .sq{align-self:center}
+.f .loc{color:var(--mut);text-align:right;overflow-wrap:anywhere}
+.f .body{padding:0 8px 20px 116px;display:grid;gap:12px;justify-items:start}
+.ev{font:13px/1.6 var(--mono);background:var(--sunk);border-radius:6px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;width:100%}
+.lines{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lines button{min-width:36px;min-height:32px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);font:13px var(--mono);text-align:center}
+.lines button:hover{background:var(--hover)}
+
+.scroll{overflow-x:auto}
+.flow{display:grid;grid-template-columns:minmax(200px,1fr) minmax(120px,.8fr) minmax(200px,1fr);min-width:640px;position:relative}
+.flow h3,.hosts h3{font-size:13px;font-weight:500;color:var(--mut);margin-bottom:8px}
+.flow .col{display:flex;flex-direction:column;gap:8px}
+.node{height:48px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:4px 12px;display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;transition:opacity .15s var(--ease),border-color .15s var(--ease)}
+button.node:hover,.node.on{border-color:var(--ink)}
+.node span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow svg{width:100%;display:block;margin-top:27.5px}
+.flow path{fill:none;stroke:var(--c);vector-effect:non-scaling-stroke;transition:opacity .15s var(--ease)}
+.flow.trace .node:not(.on){opacity:.35}.flow.trace path:not(.on){opacity:.08}
+.hosts{margin-top:24px}.hosts ul{list-style:none;display:flex;flex-wrap:wrap;gap:6px 20px}
+
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:500;font-size:13px;color:var(--mut);border-bottom:1px solid var(--line);padding:8px}
+td{border-bottom:1px solid var(--line);padding:6px 8px}
+th.r,td.r{text-align:right}
+td .link{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+pre.fm{font:13px/1.6 var(--mono);background:var(--sunk);border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+
+.vh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:-24px;background:var(--bg);padding:8px 0;z-index:2}
+.vh .path{flex:1 1 240px;overflow-wrap:anywhere}
+.code{font:13px/1.6 var(--mono);background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;padding:8px 0}
+.ln{display:grid;grid-template-columns:56px minmax(0,1fr);white-space:pre-wrap;overflow-wrap:anywhere;padding-right:12px}
+.ln>span:first-child{color:var(--mut);text-align:right;padding-right:16px;user-select:none}
+.ln.hit{background:color-mix(in srgb,var(--c) 18%,transparent)}
+.ln.hit>span:first-child{color:var(--t);font-weight:600}
+.ln.here{box-shadow:inset 0 0 0 2px var(--ink)}
+.why{display:block;font:13px/1.5 var(--sans);color:var(--t);padding:0 0 4px}
+
+.empty{padding:32px 8px;color:var(--mut);max-width:56ch}.empty .btn{margin-top:12px;color:var(--ink)}
+.sk{background:var(--sunk);border-radius:6px;height:16px;margin:12px 0}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);width:min(560px,calc(100% - 32px));padding:24px}
+dialog::backdrop{background:rgb(0 0 0/.5)}
+dialog h2{font-size:20px;margin-bottom:8px}
+dialog label.l{display:block;font-weight:500;margin:20px 0 6px}
+dialog input[type=text]{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px}
+.drop{border:1.5px dashed var(--mut);border-radius:8px;padding:20px;text-align:center;color:var(--mut);margin-top:12px}
+.drop.over{border:1.5px solid var(--ink);color:var(--ink);background:var(--hover)}
+.drop:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.drop label{color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.msg{min-height:24px;margin-top:12px}.msg.err{color:var(--crit)}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,8px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s var(--ease),transform .2s var(--ease);z-index:9;max-width:calc(100% - 32px)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+#tui{padding:32px 24px 48px;border-top:1px solid var(--line)}
+#tui .sub{color:var(--mut);margin-top:8px}
+#tui .shot{margin-top:16px;border-radius:8px;overflow:auto;background:#0b0d14}
+#tui .shot svg{display:block;width:100%;min-width:760px;height:auto}
+
+@media(max-width:860px){
+ .shell{height:auto;display:block}header,.over{padding-left:16px;padding-right:16px}header{flex-wrap:wrap}header p{flex:1 0 100%;order:9;margin:0}h1{margin-right:auto}
+ main{display:block}aside{border-right:0;border-bottom:1px solid var(--line)}#list{max-height:296px}.keys{display:none}
+ .detail{overflow:visible;padding:24px 16px 48px}.shown{margin-left:0;flex-basis:100%}.vh{top:0}
+ .search input,.rev input,select{font-size:16px}.btn,.pill,select{min-height:44px}
+ .f>h3>button{grid-template-columns:12px 64px minmax(0,1fr)}.f .loc{grid-column:3;text-align:left}.f .body{padding-left:8px}
+ .ln{grid-template-columns:44px minmax(0,1fr)}.ln>span:first-child{padding-right:10px}
+}
+@media(max-width:520px){header .btn{padding:0 12px}td.opt,th.opt{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+@media(forced-colors:active){.sq,.scale i{forced-color-adjust:none}.item[aria-current=true]{outline:2px solid}}
+</style>
+</head>
+<body>
+<!--DEMO-BANNER-->
+<div class="shell">
+<header>
+  <h1><svg viewBox="2 7 60 52" width="30" height="26" aria-hidden="true"><path class="ear" d="M12 14C4 14 3 34 9 44c4 6 10 2 11-6zM52 14c8 0 9 20 3 30-4 6-10 2-11-6z"/><path class="head" d="M32 8c14 0 21 8 21 22 0 16-9 28-21 28S11 46 11 30C11 16 18 8 32 8z"/><path fill="#ffb36b" d="M32 32c9 0 13 7 13 13 0 8-6 13-13 13s-13-5-13-13c0-6 4-13 13-13z"/><ellipse cx="32" cy="38" rx="7" ry="5" fill="#0d080f"/><circle cx="22" cy="27" r="3.5" fill="#fff"/><circle cx="42" cy="27" r="3.5" fill="#fff"/></svg>skillk9</h1>
+  <p id="subline">Loading skills</p>
+  <button class="btn" id="theme" type="button">Theme</button>
+  <button class="btn" id="rescan" type="button">Rescan</button>
+  <button class="btn pri" id="auditBtn" type="button">Audit a skill</button>
+</header>
+<div class="over">
+  <div class="mapbox" id="mapbox"><canvas id="map" role="img" aria-label="Risk map"></canvas><div class="tip" id="tip" hidden></div></div>
+  <p class="warn" id="warn" role="alert" hidden></p>
+  <div class="levels" id="levels" role="group" aria-label="Filter by risk level"></div>
+</div>
+<main>
+  <aside aria-label="Skills">
+    <div class="find">
+      <div class="search"><input id="q" type="search" placeholder="Name, rule or file" aria-label="Search skills by name, rule, file or description" autocomplete="off" spellcheck="false"><kbd>/</kbd></div>
+      <select id="sort" aria-label="Sort skills"><option value="risk">Risk</option><option value="name">Name</option><option value="source">Source</option></select>
+    </div>
+    <div id="list"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+    <p class="keys"><kbd>j</kbd> <kbd>k</kbd> next, previous skill. <kbd>n</kbd> <kbd>p</kbd> flagged line. <kbd>a</kbd> audit.</p>
+  </aside>
+  <section class="detail" id="detail" aria-label="Skill details" tabindex="-1"><div class="sk" style="width:40%;height:32px"></div><div class="sk" style="width:70%"></div><div class="sk" style="width:60%"></div></section>
+</main>
+</div>
+<!--DEMO-TUI-->
+<dialog id="dlg" aria-labelledby="dlgT">
+  <form id="auditForm" method="dialog">
+    <h2 id="dlgT">Audit a skill before installing</h2>
+    <p class="mut">Zips and git links are unpacked in a temporary folder. Nothing in the skill is run.</p>
+    <label class="l" for="src">Folder, file or git link</label>
+    <input id="src" type="text" placeholder="~/Downloads/new-skill or gh:owner/repo/path" autocomplete="off" spellcheck="false">
+    <div class="drop" id="drop">Drop a .zip or .skill file here, or <input id="file" class="sr" type="file" accept=".zip,.skill"><label for="file">choose a file</label></div>
+    <p class="msg" id="dlgErr" role="status"></p>
+    <div class="row">
+      <button class="btn" type="button" id="cancel">Cancel</button>
+      <button class="btn pri" type="submit" id="go">Audit</button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+<!--DEMO-DATA-->
+<script>
+{
+const DEMO = window.SKILLK9_DEMO || null;
+const LV = ["critical","high","medium","low","clean"];
+const SV = ["critical","high","medium","low","info"];
+const BAND = {low:1, medium:20, high:50, critical:80}; // where each level starts, same as Severity.band in models.go
+const DOES = {execution:"Runs commands", network:"Uses the network", credentials:"Touches secrets", persistence:"Startup or Claude settings",
+  filesystem:"Changes files", obfuscation:"Hides code", "prompt-injection":"Steers the model", exfiltration:"Sends data out",
+  permissions:"Asks for permissions", binary:"Ships binaries", size:"Unusual size", structure:"Loose files", format:"Format problems"};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const many = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const size = n => n < 1024 ? n + " B" : n < 1048576 ? (n/1024).toFixed(1) + " KB" : (n/1048576).toFixed(1) + " MB";
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+const store = (k, v) => { try { if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){} return null; };
+
+let data = {summary:{}, skills:[]}, cur = null, tab = "findings";
+let level = null, sev = null, cat = null;   // null means no filter
+let diffing = false;                         // the open file shows changes since the review
+let look = false, marking = false;           // only skills that need a look; review form open
+let file = null, here = 0, back = 0;        // open file, current flagged line, scroll position to return to
+const opened = new Set();
+// Same rule as audit.NeedsLook: changed since review, or medium and worse with no review.
+const needsLook = s => s.review ? s.review.state==="changed" : ["critical","high","medium"].includes(s.level);
+const done = s => s.review?.state==="reviewed";
+const day = iso => new Date(iso).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
+const skill = () => data.skills.find(s => s.id === cur);
+
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),3500); }
+
+async function api(path, opts={}){
+  const r = await fetch(path, {...opts, headers:{"X-Skillk9":"1", "Content-Type":"application/json", ...(opts.headers||{})}});
+  const j = await r.json().catch(()=>({error:r.statusText}));
+  if(!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function setData(d){
+  data = d;
+  for(const s of data.skills) s._hay = [s.name, s.source, s.level, s.origin, s.description, ...s.findings.flatMap(f=>[f.rule, f.title, f.file, f.category])].join(" ").toLowerCase();
+}
+
+async function load(rescan){
+  try {
+    setData(DEMO || await api(rescan ? "/api/rescan" : "/api/skills", rescan ? {method:"POST", body:"{}"} : {}));
+  } catch(e){
+    if(rescan) throw e;
+    $("subline").textContent = "Couldn't load skills";
+    $("list").innerHTML = "";
+    $("detail").innerHTML = `<div class="empty"><p>The skillk9 server didn't answer (${esc(e.message)}). Check that <code>skillk9 web</code> is still running.</p><button class="btn" type="button" data-act="retry">Try again</button></div>`;
+    return;
+  }
+  if(!skill()) cur = (data.skills.find(s=>s.id===store("sa-cur")) || data.skills[0] || {}).id;
+  render(); map.sweep();
+}
+
+function visible(){
+  const q = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = data.skills.filter(s => (!level || s.level===level) && (!look || needsLook(s)) && q.every(w => s._hay.includes(w)));
+  const by = $("sort").value;
+  if(by !== "risk") out.sort((a,b) => (by==="source" ? a.source.localeCompare(b.source) : 0) || a.name.localeCompare(b.name));
+  return out;
+}
+
+// Re-rendering replaces the focused button; put focus back on its successor.
+function keepFocus(fn){
+  const a = document.activeElement, d = a && a.dataset;
+  const k = d && Object.keys(d).find(k => ["lv","sev","tab","f","cat","act","step","look"].includes(k));
+  fn();
+  if(k && !a.isConnected) document.querySelector(`[data-${k}="${CSS.escape(d[k])}"]`)?.focus({preventScroll:true});
+}
+
+function renderTop(vis){
+  const n = data.summary.levels || {}, todo = data.skills.filter(needsLook).length, all = data.skills.length;
+  $("warn").hidden = !data.review_error; $("warn").textContent = data.review_error ? `Reviews aren't shown: ${data.review_error}` : "";
+  $("subline").textContent = !all ? "No skills found" : todo ? `${todo} of ${many(all,"skill")} need${todo===1?"s":""} a look` : `None of ${many(all,"skill")} need a look`;
+  $("levels").innerHTML = `<button class="pill" type="button" data-look="1" aria-pressed="${look}" ${todo||look?"":"disabled"}>Needs a look <b class="num">${todo}</b></button>` + LV.map(l => `<button class="pill ${l}" type="button" data-lv="${l}" aria-pressed="${level===l}" ${n[l]?"":"disabled"}><span class="sq"></span>${cap(l)} <b class="num">${n[l]||0}</b></button>`).join("") +
+    (vis.length !== all ? `<span class="shown num">Showing ${vis.length} of ${all}</span><button class="link" type="button" data-act="clear">Show all</button>` : "");
+  $("map").setAttribute("aria-label", `Risk map, one square per skill: ${LV.map(l=>`${n[l]||0} ${l}`).join(", ")}. The list below has the same skills.`);
+}
+
+function renderList(){
+  const vis = visible();
+  const group = s => s.source==="pre-install" ? 0 : s.review?.state==="changed" ? 1 : needsLook(s) ? 2 : done(s) ? 4 : 3;
+  const groups = ["Audited, not installed", "Changed since review", "Needs a look", "Low or clean", "Reviewed"].map((t,i)=>[t, vis.filter(s=>group(s)===i)]).filter(g=>g[1].length);
+  $("list").innerHTML = groups.map(([t, ss]) => `<div class="group num">${t} (${ss.length})</div>${ss.map(s => `<button class="item ${s.level} ${done(s)?"done":""}" type="button" data-id="${esc(s.id)}" aria-current="${s.id===cur}"><span class="sq"></span><span><span class="nm">${esc(s.name)}</span><span class="src">${esc(s.source.replace(":"," "))}, ${s.review?.state==="changed" ? "changed" : many(s.findings.length,"finding")}</span></span><span class="score num"><span class="sr">${s.level}, score </span>${s.score}</span></button>`).join("")}`).join("")
+    || (data.skills.length ? `<div class="empty"><p>No skill matches this search and level.</p><button class="btn" type="button" data-act="clear">Show all skills</button></div>` : "");
+  renderTop(vis); map.filter(new Set(vis.map(s=>s.id)));
+}
+
+// The rules behind the score, worst first. Each counts once, at its worst severity.
+function parts(s){
+  const worst = {};
+  for(const f of s.findings) if(!worst[f.rule] || SV.indexOf(f.severity) < SV.indexOf(worst[f.rule].severity)) worst[f.rule] = f;
+  return Object.values(worst).filter(f=>f.severity!=="info").sort((a,b)=>SV.indexOf(a.severity)-SV.indexOf(b.severity));
+}
+
+// One track per level. The skill's own is filled as far as its score.
+function scale(s){
+  const ls = Object.keys(BAND);
+  return `<div class="scale" aria-hidden="true">${ls.map((l,i) => { const lo = BAND[l]-1, hi = (BAND[ls[i+1]] || 101)-1; return `<div class="${l}" style="flex:${hi-lo}">${s.level===l?`<i style="width:${(s.score-lo)/(hi-lo)*100}%"></i>`:""}</div>`; }).join("")}</div>`;
+}
+
+function renderDetail(){
+  const s = skill();
+  if(!s){ $("detail").innerHTML = `<div class="empty"><p>No skills are installed where skillk9 looks. Audit one before you install it, or restart with <code>--path</code> to add a folder.</p><button class="btn" type="button" data-act="audit">Audit a skill</button></div>`; return; }
+  const ps = parts(s), top = ps[0];
+  const why = top ? `Worst finding: ${esc(top.title)}` : "Nothing rated low or above";
+  $("detail").innerHTML = `<div class="inner">
+    <h2>${esc(s.name)}</h2>
+    <p class="desc clip">${esc(s.description || "No description")}</p>
+    <button class="link" type="button" data-act="more" hidden>Show full description</button>
+    <div class="verdict ${s.level}"><span class="lv">${s.level==="clean"?"Clean":cap(s.level)+" risk"}</span><span>${why}</span></div>
+    ${ps.length?`<div class="sum">${scale(s)}
+    <p class="mut num" style="margin-top:6px">Score ${s.score} of 100. ${cap(s.level)} risk starts at ${BAND[s.level]}${ps.length>1?`, and ${many(ps.length-1,"other rule")} raise${ps.length===2?"s":""} it`:""}.</p>
+    <div class="why-score" role="group" aria-label="Rules behind the score">${ps.map(f=>`<button type="button" class="${f.severity}" data-jump="${esc(f.rule)}" title="${esc(f.title)}" aria-label="${esc(f.title)}, ${f.severity}"><span class="sq"></span>${esc(f.rule)}</button>`).join("")}</div></div>`:""}
+    <div id="rev"></div>
+    <dl class="facts">
+      <div><dt>Source</dt><dd>${esc(s.source.replace(":"," "))}</dd></div>
+      <div><dt>Size</dt><dd class="num">${many(s.files.length,"file")}, ${size(s.total_size)}</dd></div>
+      <div><dt>${s.source==="pre-install"?"Audited from":"Folder"}</dt><dd><code>${esc(s.source==="pre-install"?s.origin:s.root)}</code></dd></div>
+    </dl>
+    <div class="tabs" role="tablist" aria-label="Skill details">${[["findings",`Findings (${s.findings.length})`],["flow","What causes them"],["files",`Files (${s.files.length})`],["frontmatter","Frontmatter"]].map(([k,t])=>`<button type="button" role="tab" id="tab-${k}" aria-controls="tabBody" data-tab="${k}" aria-selected="${tab===k}" tabindex="${tab===k?0:-1}">${t}</button>`).join("")}</div>
+    <div id="tabBody" role="tabpanel" aria-labelledby="tab-${tab}"></div></div>`;
+  const de = document.querySelector(".desc"); document.querySelector('[data-act="more"]').hidden = de.scrollHeight <= de.clientHeight + 1;
+  renderReview(); renderTab();
+}
+
+function renderReview(){
+  const s = skill(), r = s.review, el = $("rev");
+  const form = `<form id="revForm"><input id="note" type="text" maxlength="500" aria-label="Note, optional" placeholder="Why this is fine (optional)" value="${esc(r?.note||"")}" autocomplete="off"><button class="btn pri" type="submit">Save review</button><button class="btn" type="button" data-act="unmark-form">Cancel</button></form>`;
+  const mark = label => marking ? "" : `<button class="btn" type="button" data-act="mark">${label}</button>`;
+  let text;
+  if(!s.fingerprint) text = `<div><p>This skill can't be marked as reviewed: it has a file that's too large or unreadable, or too many files, so a later change could go unnoticed.</p></div>`;
+  else if(!r) text = `<div><p>${needsLook(s) ? "Read the findings, then mark it as reviewed. It comes back if any file changes." : "Mark it as reviewed to be told when any file changes."}</p></div>${mark("Mark as reviewed")}`;
+  else if(r.state==="reviewed") text = `<div><p>Reviewed on ${esc(day(r.at))}. No file has changed since.</p>${r.note?`<p class="mut">${esc(r.note)}</p>`:""}</div>${mark("Edit note")}<button class="btn" type="button" data-act="unreview">Undo review</button>`;
+  else {
+    const c = r.changes;
+    text = `<div><p><b>Changed since your review on ${esc(day(r.at))}.</b> ${c.length ? `${many(c.length,"file")} differ${c.length===1?"s":""}` : "The files are the same, but skillk9 now checks for more"}, and ${r.new ? `${many(r.new,"finding")} ${r.new===1?"needs":"need"} reading` : "no finding is new"}.</p>
+      ${c.length?`<ul>${c.slice(0,8).map(x=>`<li>${cap(x.kind)} <button class="link mono" type="button" data-diff="${esc(x.path)}" aria-label="Show what changed in ${esc(x.path)}">${esc(x.path)}</button></li>`).join("")}${c.length>8?`<li class="mut">and ${c.length-8} more</li>`:""}</ul>`:""}
+      ${r.note?`<p class="mut" style="margin-top:8px">Your note then: ${esc(r.note)}</p>`:""}</div>${mark("Mark as reviewed again")}`;
+  }
+  el.innerHTML = `<div class="rev">${text}${marking && s.fingerprint ? form : ""}</div>`;
+}
+async function saveReview(undo){
+  const s = skill();
+  if(DEMO){ marking = false; renderReview(); toast("Reviews are saved in the app on your computer. This preview can't store them."); return; }
+  const note = undo ? "" : $("note").value;
+  try {
+    setData(await api("/api/review", {method:"POST", body:JSON.stringify({id:s.id, fingerprint:s.fingerprint, note, undo})}));
+    marking = false; renderList(); renderReview(); renderTab();
+    document.querySelector("#rev button")?.focus({preventScroll:true});
+    toast(undo ? "Review removed" : `Reviewed. ${data.skills.filter(needsLook).length} left to look at`);
+  } catch(e){ toast("Not saved: " + e.message); }
+}
+
+const fkey = f => f.rule + "|" + f.file;
+function renderTab(){
+  const s = skill(); if(!s) return;
+  document.querySelectorAll("[data-tab]").forEach(b => { const on = b.dataset.tab===tab; b.setAttribute("aria-selected", on); b.tabIndex = on?0:-1; });
+  $("tabBody").setAttribute("aria-labelledby", "tab-"+tab);
+  if(file){ diffing ? renderDiff() : renderFile(); return; }
+  $("tabBody").innerHTML = {findings:findingsTab, flow:flowTab, files:filesTab, frontmatter:s=>`<pre class="fm" tabindex="0">${esc(Object.keys(s.frontmatter||{}).length ? yamlish(s.frontmatter) : "No frontmatter")}</pre>`}[tab](s);
+}
+
+function findingsTab(s){
+  if(!s.findings.length) return `<p class="empty">No check matched anything in this skill. That means nothing obvious was found, not that it's proven safe.</p>`;
+  const have = SV.filter(v=>s.counts[v]);
+  if(sev && !s.counts[sev]) sev = null;
+  if(cat && !s.findings.some(f=>f.category===cat)) cat = null;
+  const fs = s.findings.map((f,i)=>[f,i]).filter(([f]) => (!sev || f.severity===sev) && (!cat || f.category===cat)).sort(([a],[b]) => b.new - a.new); // new since review first
+  return `<div class="bar">${have.length>1?have.map(v=>`<button class="pill ${v}" type="button" data-sev="${v}" aria-pressed="${sev===v}"><span class="sq"></span>${cap(v)} <b class="num">${s.counts[v]}</b></button>`).join(""):""}
+    ${cat?`<button class="pill" type="button" data-cat="${esc(cat)}" aria-pressed="true">${esc(DOES[cat]||cat)}<span aria-hidden="true">×</span><span class="sr">, remove filter</span></button>`:""}</div>` +
+    (fs.length ? fs.map(([f,i]) => { const o = opened.has(fkey(f)); return `<div class="f ${f.severity}">
+      <h3><button type="button" data-f="${i}" aria-expanded="${o}"><span class="sq"></span><span class="lv">${cap(f.severity)}</span><span>${f.new?`<span class="new">New</span>`:""}${esc(f.title)}</span><code class="loc">${esc(f.file||"Whole skill")}${f.line?":"+f.line:""}</code></button></h3>
+      ${o?findingBody(s,f):""}</div>`; }).join("") : `<p class="empty">No finding has both this severity and this type.</p>`);
+}
+
+function findingBody(s, f){
+  const ls = f.lines?.length ? f.lines : f.line ? [f.line] : [], can = s.files.some(x=>x.path===f.file);
+  return `<div class="body">${f.evidence?`<div class="ev">${esc(f.evidence)}</div>`:""}
+    ${f.detail?`<p style="max-width:72ch">${esc(f.detail)}</p>`:""}
+    ${can && ls.length ? `<div class="lines"><span class="mut">Open at line</span>${ls.slice(0,24).map(n=>`<button type="button" data-open="${esc(f.file)}" data-line="${n}" aria-label="Open ${esc(f.file)} at line ${n}">${n}</button>`).join("")}${ls.length>24?`<span class="mut">and ${ls.length-24} more</span>`:""}</div>` : can ? `<button class="link" type="button" data-open="${esc(f.file)}" data-line="0">Open file</button>`:""}
+    <p class="mut">Rule <code>${esc(f.rule)}</code></p></div>`;
+}
+
+// Files on the left, what their findings are about on the right.
+function flowTab(s){
+  const fs = s.findings.filter(f=>f.severity!=="info");
+  const hosts = s.findings.find(f=>f.rule==="NET900");
+  const hostList = hosts ? `<div class="hosts"><h3>Hosts named in its code</h3><ul>${hosts.evidence.split(", ").map(h=>`<li><code>${esc(h)}</code></li>`).join("")}</ul></div>` : "";
+  if(!fs.length) return `<p class="empty">Nothing here is rated low or above, so there is nothing to trace.</p>${hostList}`;
+  const rank = f => SV.indexOf(f.severity);
+  const collect = key => { const m = new Map(); for(const f of fs){ const k = key(f), g = m.get(k) || {k, n:0, w:9}; g.n++; g.w = Math.min(g.w, rank(f)); m.set(k,g); } return [...m.values()].sort((a,b)=>a.w-b.w || b.n-a.n); };
+  let left = collect(f=>f.file||""); const right = collect(f=>f.category);
+  const extra = left.length > 9 ? left.slice(8) : []; if(extra.length) left = left.slice(0,8);
+  const L = new Map(left.map((g,i)=>[g.k,i])), R = new Map(right.map((g,i)=>[g.k,i]));
+  if(extra.length){ for(const g of extra) L.set(g.k, 8); left = [...left, {k:null, n:extra.reduce((n,g)=>n+g.n,0), w:Math.min(...extra.map(g=>g.w)), more:extra.length}]; }
+  const edges = new Map();
+  for(const f of fs){ const k = L.get(f.file||"")+"-"+R.get(f.category), e = edges.get(k) || {a:L.get(f.file||""), b:R.get(f.category), n:0, w:9}; e.n++; e.w = Math.min(e.w, rank(f)); edges.set(k,e); }
+  const H = Math.max(left.length,right.length)*56, y = i => i*56+24;
+  const node = (g, side, i) => { const lab = side==="l" ? (g.more ? many(g.more,"more file") : g.k || "Whole skill") : DOES[g.k] || g.k;
+    const act = side==="l" ? (g.more ? `data-tab="files"` : g.k ? `data-open="${esc(g.k)}" data-line="0"` : "") : `data-cat="${esc(g.k)}"`;
+    const tag = act ? "button" : "div";
+    return `<${tag} class="node ${SV[g.w]}" ${act?'type="button" '+act:""} data-node="${side}${i}" title="${esc(lab)}"><span class="sq"></span><span class="${side==="l"&&g.k?"mono":""}">${esc(lab)}</span><span class="mut num"><span class="sr">${SV[g.w]}, findings: </span>${g.n}</span></${tag}>`; };
+  return `<div class="scroll"><div class="flow" id="flow"><div><h3>File</h3><div class="col">${left.map((g,i)=>node(g,"l",i)).join("")}</div></div>
+    <svg viewBox="0 0 100 ${H}" height="${H}" preserveAspectRatio="none" aria-hidden="true">${[...edges.values()].sort((a,b)=>b.w-a.w).map(e=>`<path class="${SV[e.w]}" data-a="l${e.a}" data-b="r${e.b}" stroke-width="${Math.min(6,1+e.n)}" d="M0 ${y(e.a)}C50 ${y(e.a)} 50 ${y(e.b)} 100 ${y(e.b)}"/>`).join("")}</svg>
+    <div><h3>What was flagged</h3><div class="col">${right.map((g,i)=>node(g,"r",i)).join("")}</div></div></div></div>${hostList}`;
+}
+function trace(el){
+  const box = $("flow"); if(!box) return;
+  box.classList.toggle("trace", !!el);
+  box.querySelectorAll(".on").forEach(x=>x.classList.remove("on"));
+  if(!el) return;
+  const id = el.dataset.node; el.classList.add("on");
+  box.querySelectorAll("path").forEach(p => { if(p.dataset.a===id || p.dataset.b===id){ p.classList.add("on"); box.querySelector(`[data-node="${p.dataset.a===id?p.dataset.b:p.dataset.a}"]`).classList.add("on"); } });
+}
+
+function filesTab(s){
+  return `<div class="scroll"><table><thead><tr><th>Path</th><th class="opt">Kind</th><th class="r opt">Size</th><th>Findings</th></tr></thead><tbody>${s.files.map(fe => {
+    const n = s.findings.filter(f=>f.file===fe.path), w = SV.find(v=>n.some(f=>f.severity===v));
+    return `<tr><td><button class="link" type="button" data-open="${esc(fe.path)}" data-line="0">${esc(fe.path)}</button>${fe.link_target?` <span class="mut">links to</span> <code>${esc(fe.link_target)}</code>`:""}</td><td class="opt">${esc(fe.kind)}${fe.executable?", executable":""}</td><td class="r num opt">${size(fe.size)}</td><td>${n.length?`<span class="lv num ${w}">${n.length} ${n.length>1?"up to ":""}${w}</span>`:`<span class="mut">None</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+}
+
+function yamlish(o, ind=""){
+  return Object.entries(o).map(([k,v]) => (v && typeof v==="object") ?
+    `${ind}${k}:\n${Array.isArray(v) ? v.map(x=> x && typeof x==="object" ? `${ind}  -\n${yamlish(x, ind+"    ")}` : `${ind}  - ${x}`).join("\n") : yamlish(v, ind+"  ")}` :
+    `${ind}${k}: ${v}`).join("\n");
+}
+
+function openFile(path, line){ diffing = false; if(!file) back = scroller().scrollTop; file = path; here = +line || 0; renderFile(); }
+const scroller = () => matchMedia("(max-width:860px)").matches ? document.scrollingElement : $("detail");
+
+async function renderFile(){
+  const s = skill(), path = file, id = cur;
+  const marks = new Map();
+  for(const f of s.findings) if(f.file===path) for(const n of new Set([f.line, ...(f.lines||[])])) if(n > 0) marks.set(n, [...(marks.get(n)||[]), f]);
+  const lines = [...marks.keys()].sort((a,b)=>a-b);
+  let text;
+  try {
+    if(DEMO) text = (s.content||{})[path] ?? (s.files.find(f=>f.path===path)?.kind==="binary" ? "[binary file, not shown]" : "[not included in this preview]");
+    else text = (await api(`/api/file?id=${encodeURIComponent(s.id)}&path=${encodeURIComponent(path)}`)).text;
+  } catch(e){ text = "[can't read: " + e.message + "]"; }
+  if(cur !== id || file !== path) return; // the user moved on while this loaded
+  $("tabBody").innerHTML = `<div class="vh"><button class="btn" type="button" data-act="back">Back</button><span class="path"><code>${esc(path)}</code> <span class="mut" id="pos" role="status"></span></span>
+    ${lines.length?`<button class="btn" type="button" data-step="-1">Previous</button><button class="btn" type="button" data-step="1">Next</button>`:""}</div>
+    <div class="code">${text.split("\n").map((l,i) => { const fs = marks.get(i+1), w = fs && SV.find(v=>fs.some(f=>f.severity===v));
+      return `<div class="ln ${fs?"hit "+w:""}" id="L${i+1}"><span>${i+1}</span><span>${esc(l)||" "}${fs?`<span class="why">${[...new Set(fs.map(f=>f.title))].map(esc).join("; ")}</span>`:""}</span></div>`; }).join("")}</div>`;
+  $("tabBody")._lines = lines;
+  goLine(here || lines[0] || 0);
+  document.querySelector('[data-act="back"]').focus({preventScroll:true});
+}
+// What changed in one file since the review. Added is bold with "+", removed is struck through with "-":
+// colour stays reserved for risk, so flagged lines keep their tint.
+function openDiff(path){ if(!file) back = scroller().scrollTop; file = path; here = 0; diffing = true; renderDiff(); }
+async function renderDiff(){
+  const s = skill(), path = file, id = cur, exists = s.files.some(f=>f.path===path);
+  let d = {hunks:[]}, err = "";
+  if(DEMO) err = "This preview has no reviews to compare with.";
+  else try { d = await api(`/api/diff?id=${encodeURIComponent(s.id)}&path=${encodeURIComponent(path)}`); } catch(e){ err = cap(e.message) + "."; }
+  if(cur !== id || file !== path || !diffing) return;
+  const why = new Map();
+  for(const f of s.findings) if(f.file===path) for(const n of new Set([f.line, ...(f.lines||[])])) if(n > 0) why.set(n, [...(why.get(n)||[]), f]);
+  const n = op => d.hunks.flat().filter(l=>l.op===op).length;
+  const row = l => { const fs = l.op==="-" ? null : why.get(l.new), w = fs && SV.find(v=>fs.some(f=>f.severity===v));
+    return `<div class="ln ${l.op==="+"?"add":l.op==="-"?"del":""} ${fs?"hit "+w:""}"><span>${l.new||l.old}</span><span><span class="op">${l.op==="-"?"−":l.op}</span><span class="sr">${l.op==="+"?"added: ":l.op==="-"?"removed: ":""}</span>${esc(l.text)||" "}${fs?`<span class="why">${[...new Set(fs.map(f=>f.title))].map(esc).join("; ")}</span>`:""}</span></div>`; };
+  $("tabBody").innerHTML = `<div class="vh"><button class="btn" type="button" data-act="back">Back</button><span class="path"><code>${esc(path)}</code> <span class="mut num" role="status">${err?"":`${many(n("+"),"line")} added, ${many(n("-"),"line")} removed since your review`}</span></span>
+    ${exists?`<button class="btn" type="button" data-open="${esc(path)}" data-line="0">Whole file</button>`:""}</div>
+    ${err||d.note?`<p class="empty">${esc(err||d.note)}</p>`:""}
+    ${d.hunks.length?`<div class="code diff">${d.hunks.map(h=>h.map(row).join("")).join(`<div class="ln gap"><span>⋯</span><span></span></div>`)}</div>`:""}`;
+  $("tabBody")._lines = [];
+  document.querySelector('[data-act="back"]').focus({preventScroll:true}); $("tabBody").scrollIntoView({block:"start"});
+}
+function goLine(n){
+  const ls = $("tabBody")._lines || []; here = n;
+  document.querySelector(".ln.here")?.classList.remove("here");
+  $("pos").textContent = ls.length ? `line ${n}, ${ls.indexOf(n)+1} of ${ls.length} flagged` : "no flagged lines";
+  const el = n && $("L"+n); if(el){ el.classList.add("here"); el.scrollIntoView({block:"center"}); } else $("tabBody").scrollIntoView({block:"start"});
+}
+function step(d){ const ls = file && $("tabBody")._lines; if(!ls?.length) return; goLine(ls[(ls.indexOf(here)+d+ls.length)%ls.length]); }
+function closeFile(){
+  const path = file, line = here, was = diffing; file = null; diffing = false; renderTab(); scroller().scrollTop = back;
+  if(was){ [...document.querySelectorAll("[data-diff]")].find(x=>x.dataset.diff===path)?.focus({preventScroll:true}); return; }
+  const b = [...document.querySelectorAll("[data-open]")].filter(x=>x.dataset.open===path); (b.find(x=>+x.dataset.line===line) || b[0])?.focus({preventScroll:true});
+}
+
+function render(){ renderList(); renderDetail(); }
+function select(id, from){
+  if(!id) return;
+  cur = id; file = null; sev = cat = null; marking = false; opened.clear(); store("sa-cur", id);
+  document.querySelectorAll(".item").forEach(b => b.setAttribute("aria-current", b.dataset.id===id));
+  if(from!=="list") document.querySelector(`.item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block:"nearest"});
+  const fs = skill().findings, first = fs.find(f=>f.new) || fs[0]; if(first && first.severity!=="info") opened.add(fkey(first));
+  renderDetail(); map.draw();
+  if(matchMedia("(max-width:860px)").matches && from!=="key") $("detail").scrollIntoView({block:"start"}); else $("detail").scrollTop = 0;
+}
+function clearFilters(){ level = null; look = false; $("q").value = ""; renderList(); }
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-id],[data-lv],[data-sev],[data-tab],[data-f],[data-cat],[data-open],[data-jump],[data-act],[data-step],[data-look],[data-diff]");
+  if(!t) return;
+  const d = t.dataset;
+  if(d.id) select(d.id, "list");
+  else if(d.lv) keepFocus(() => { level = level===d.lv ? null : d.lv; renderList(); $("list").scrollTop = 0; });
+  else if(d.look) keepFocus(() => { look = !look; renderList(); $("list").scrollTop = 0; });
+  else if(d.sev) keepFocus(() => { sev = sev===d.sev ? null : d.sev; renderTab(); });
+  else if(d.cat){ cat = cat===d.cat && tab==="findings" ? null : d.cat; sev = null; tab = "findings"; renderTab(); $("tab-findings").focus({preventScroll:true}); }
+  else if(d.tab){ tab = d.tab; file = null; renderTab(); }
+  else if(d.f !== undefined) keepFocus(() => { const k = fkey(skill().findings[d.f]); opened.has(k) ? opened.delete(k) : opened.add(k); renderTab(); });
+  else if(d.jump){ const i = skill().findings.findIndex(f=>f.rule===d.jump); opened.add(fkey(skill().findings[i])); tab = "findings"; sev = cat = file = null; renderTab(); const b = document.querySelector(`[data-f="${i}"]`); b.focus({preventScroll:true}); b.scrollIntoView({block:"center"}); }
+  else if(d.diff !== undefined) openDiff(d.diff);
+  else if(d.open !== undefined) openFile(d.open, d.line);
+  else if(d.step) step(+d.step);
+  else if(d.act==="back") closeFile();
+  else if(d.act==="clear") clearFilters();
+  else if(d.act==="mark"){ marking = true; renderReview(); $("note").focus(); }
+  else if(d.act==="unmark-form"){ marking = false; renderReview(); document.querySelector('[data-act="mark"]').focus(); }
+  else if(d.act==="unreview") saveReview(true);
+  else if(d.act==="retry") load(false);
+  else if(d.act==="audit") openDlg();
+  else if(d.act==="more"){ document.querySelector(".desc").classList.remove("clip"); t.remove(); }
+});
+for(const [on, off] of [["mouseover","mouseout"],["focusin","focusout"]]){
+  document.addEventListener(on, e => { const n = e.target.closest?.("[data-node]"); if(n) trace(n); });
+  document.addEventListener(off, e => { if(e.target.closest?.("[data-node]")) trace(null); });
+}
+document.addEventListener("keydown", e => {
+  if(e.metaKey || e.ctrlKey || e.altKey || $("dlg").open) return;
+  if(e.target.matches("input,select")){ if(e.key==="Escape" && e.target.id==="note") document.querySelector('[data-act="unmark-form"]').click(); if(e.key==="Escape" && e.target.id==="q"){ e.target.value=""; renderList(); e.target.blur(); } return; }
+  if(e.target.matches("[data-tab][role=tab]") && ["ArrowLeft","ArrowRight","Home","End"].includes(e.key)){
+    const ts = [...document.querySelectorAll("[data-tab][role=tab]")], i = ts.indexOf(e.target);
+    const n = ts[e.key==="Home" ? 0 : e.key==="End" ? ts.length-1 : (i+(e.key==="ArrowRight"?1:-1)+ts.length)%ts.length];
+    e.preventDefault(); n.click(); n.focus(); return;
+  }
+  if(e.key==="/"){ e.preventDefault(); $("q").focus(); }
+  else if(e.key==="j" || e.key==="k"){ const v = [...document.querySelectorAll(".item")].map(b=>b.dataset.id), i = v.indexOf(cur); select(v[Math.max(0, Math.min(v.length-1, i + (e.key==="j"?1:-1)))], "key"); }
+  else if(e.key==="n") step(1);
+  else if(e.key==="p") step(-1);
+  else if(e.key==="a"){ e.preventDefault(); openDlg(); }
+  else if(e.key==="Escape" && file) closeFile();
+});
+document.addEventListener("submit", e => { if(e.target.id==="revForm"){ e.preventDefault(); saveReview(false); } });
+$("q").addEventListener("input", renderList);
+$("sort").addEventListener("change", renderList);
+
+const THEMES = ["system","light","dark"];
+function theme(t){ t==="system" ? delete document.documentElement.dataset.theme : document.documentElement.dataset.theme = t; $("theme").textContent = "Theme: " + t; store("sa-theme", t); map.colours(); }
+$("theme").addEventListener("click", () => theme(THEMES[(THEMES.indexOf(store("sa-theme")||"system")+1)%3]));
+
+$("rescan").addEventListener("click", async () => {
+  if(DEMO){ toast("This preview uses sample data. Rescanning works in the app on your computer."); return; }
+  const b = $("rescan"); b.disabled = true; b.textContent = "Scanning…";
+  try { await load(true); toast(`Rescanned ${many(data.skills.length,"skill")}`); } catch(e){ toast("Rescan failed: " + e.message); }
+  b.disabled = false; b.textContent = "Rescan";
+});
+
+function say(msg, bad){ $("dlgErr").textContent = msg; $("dlgErr").classList.toggle("err", !!bad); }
+function openDlg(){ say(""); $("dlg").showModal(); $("src").focus(); }
+$("auditBtn").addEventListener("click", openDlg);
+$("cancel").addEventListener("click", () => $("dlg").close());
+async function runAudit(fn){
+  $("go").disabled = true; say("Auditing. A git link can take a few seconds.");
+  try {
+    const r = await fn(); setData(r.all); tab = "findings"; clearFilters();
+    $("dlg").close(); select(r.new[0]?.id || cur); map.sweep(); toast(`Audited ${many(r.new.length,"skill")}`);
+  } catch(e){ say(e.message, true); }
+  $("go").disabled = false;
+}
+$("auditForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if($("go").disabled) return;
+  const src = $("src").value.trim();
+  if(DEMO){ const s = data.skills.find(x=>x.source==="pre-install"); $("dlg").close(); if(s) select(s.id); toast("This preview shows the sample risky skill. The app audits any folder, zip or git link."); return; }
+  if(!src){ say("Enter a folder, file or git link, or drop a file.", true); return; }
+  runAudit(() => api("/api/audit", {method:"POST", body: JSON.stringify({source: src})}));
+});
+function upload(f){
+  if(DEMO){ $("dlg").close(); toast("Uploads work in the app on your computer."); return; }
+  runAudit(() => api("/api/upload", {method:"POST", headers:{"X-Filename":encodeURIComponent(f.name), "Content-Type":"application/octet-stream"}, body:f}));
+}
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if(f) upload(f); e.target.value = ""; });
+const drop = $("drop");
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+
+// --- Risk map: one square per skill, worst first. WebGPU when there is one, else a 2D canvas.
+const map = (() => {
+  const GAP = 2, SPLIT = 10, FLOATS = 8; // x y size alpha, r g b outline
+  let cells = [], pitch = 0, pal = {}, shown = null, ink = [0,0,0], front = 1, raf = 0, hover = null, gpu = null, ctx = null, kind = "";
+  const box = $("mapbox"), tip = $("tip");
+  const probe = document.createElement("i"); probe.hidden = true; box.append(probe);
+  const one = document.createElement("canvas").getContext("2d", {willReadFrequently:true});
+  const rgb = css => { probe.style.color = css; one.clearRect(0,0,1,1); one.fillStyle = getComputedStyle(probe).color; one.fillRect(0,0,1,1); return [...one.getImageData(0,0,1,1).data].slice(0,3).map(v=>v/255); };
+
+  function layout(){
+    const W = box.clientWidth, H = box.clientHeight, groups = LV.map(l=>data.skills.filter(s=>s.level===l)).filter(g=>g.length);
+    cells = []; if(!groups.length || !W) return;
+    let rows = 1, wide = 0;
+    for(pitch = 28; pitch > 5; pitch--){
+      rows = Math.floor(H/pitch); wide = groups.reduce((n,g)=>n+Math.ceil(g.length/rows)*pitch,0) + (groups.length-1)*SPLIT;
+      if(wide <= W) break;
+    }
+    let x = 0;
+    for(const g of groups){ g.forEach((s,i)=>cells.push({s, x:x+Math.floor(i/rows)*pitch, y:(i%rows)*pitch})); x += Math.ceil(g.length/rows)*pitch + SPLIT; }
+  }
+
+  async function init(){
+    try {
+      const ad = await navigator.gpu?.requestAdapter(); if(!ad) throw 0;
+      const dev = await ad.requestDevice(), c = $("map").getContext("webgpu"); if(!c) throw 0;
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      c.configure({device:dev, format, alphaMode:"premultiplied"});
+      const code = `struct U{view:vec2f,front:f32,px:f32,ink:vec4f}; @group(0) @binding(0) var<uniform> u:U;
+        struct V{@builtin(position) p:vec4f,@location(0) q:vec2f,@location(1) c:vec4f,@location(2) @interpolate(flat) s:vec2f};
+        @vertex fn vs(@builtin(vertex_index) i:u32,@location(0) a:vec4f,@location(1) b:vec4f)->V{
+          let k=vec2f(f32(i&1u),f32(i>>1u)); let xy=a.xy+k*a.z; var o:V;
+          o.p=vec4f(xy.x/u.view.x*2.-1.,1.-xy.y/u.view.y*2.,0.,1.); o.q=(k-.5)*a.z;
+          let lit=smoothstep(0.,.06,u.front*1.06-a.x/u.view.x); // the sweep turns grey squares into their risk colour
+          o.c=vec4f(mix(u.ink.rgb,b.rgb,lit),a.w*mix(.18,1.,lit)); o.s=vec2f(a.z,b.w); return o;}
+        fn sd(q:vec2f,h:f32,r:f32)->f32{let d=abs(q)-vec2f(h-r); return length(max(d,vec2f(0.)))+min(max(d.x,d.y),0.)-r;}
+        @fragment fn fs(v:V)->@location(0) vec4f{
+          let h=v.s.x*.5; let d=sd(v.q,h,min(3.,h*.45)); let cover=clamp(.5-d*u.px,0.,1.);
+          let edge=clamp(.5+(d+2.)*u.px,0.,1.); let hollow=step(1.5,v.s.y); let sel=v.s.y-2.*hollow;
+          let base=vec4f(v.c.rgb,v.c.a*mix(1.,mix(.25,1.,clamp(.5+(d+1.5)*u.px,0.,1.)),hollow)); let c=mix(base,vec4f(u.ink.rgb,1.),sel*edge); let a=c.a*cover; return vec4f(c.rgb*a,a);}`;
+      const module = dev.createShaderModule({code});
+      const blend = {srcFactor:"one", dstFactor:"one-minus-src-alpha"};
+      const pipe = await dev.createRenderPipelineAsync({layout:"auto", vertex:{module, entryPoint:"vs", buffers:[{arrayStride:FLOATS*4, stepMode:"instance", attributes:[{shaderLocation:0,offset:0,format:"float32x4"},{shaderLocation:1,offset:16,format:"float32x4"}]}]},
+        fragment:{module, entryPoint:"fs", targets:[{format, blend:{color:blend, alpha:blend}}]}, primitive:{topology:"triangle-strip"}});
+      const ub = dev.createBuffer({size:32, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+      gpu = {dev, c, pipe, ub, bind:dev.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:ub}}]}), vb:null};
+      kind = "webgpu";
+      dev.lost.then(() => { gpu = null; const old = $("map"), c = old.cloneNode(); old.replaceWith(c); listen(c); use2d(); }); // a canvas can't change context type
+    } catch(e){
+      if(!gpu){ const old = $("map"), c = old.cloneNode(); old.replaceWith(c); listen(c); use2d(); }
+    }
+    box.dataset.renderer = kind; draw();
+  }
+  function use2d(){ kind = "2d"; ctx = $("map").getContext("2d"); box.dataset.renderer = kind; draw(); }
+
+  function frame(){
+    raf = 0; if(!kind) return;
+    const cv = $("map"), dpr = devicePixelRatio||1, W = box.clientWidth, H = box.clientHeight;
+    const w = Math.max(1,Math.round(W*dpr)), h = Math.max(1,Math.round(H*dpr));
+    if(cv.width!==w || cv.height!==h){ cv.width = w; cv.height = h; }
+    const list = cells.map(c => { const on = !shown || shown.has(c.s.id), mark = c.s.id===cur || c===hover; return {...c, a:on||mark?1:.14, mark, col:pal[c.s.level]}; });
+    const sz = pitch-GAP;
+    if(gpu){
+      const {dev} = gpu, arr = new Float32Array(Math.max(1,list.length)*FLOATS);
+      list.forEach((c,i)=>arr.set([c.x,c.y,sz,c.a,...c.col,(c.mark?1:0)+(done(c.s)?2:0)], i*FLOATS));
+      if(!gpu.vb || gpu.vb.size < arr.byteLength){ gpu.vb?.destroy(); gpu.vb = dev.createBuffer({size:arr.byteLength, usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}); }
+      dev.queue.writeBuffer(gpu.vb, 0, arr); dev.queue.writeBuffer(gpu.ub, 0, new Float32Array([W,H,front,dpr,...ink,1]));
+      const enc = dev.createCommandEncoder(), p = enc.beginRenderPass({colorAttachments:[{view:gpu.c.getCurrentTexture().createView(), loadOp:"clear", storeOp:"store", clearValue:[0,0,0,0]}]});
+      p.setPipeline(gpu.pipe); p.setBindGroup(0,gpu.bind); p.setVertexBuffer(0,gpu.vb); p.draw(4,list.length); p.end(); dev.queue.submit([enc.finish()]);
+    } else {
+      const css = c => `rgb(${c.map(v=>Math.round(v*255)).join(" ")})`;
+      ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+      for(const c of list){ const lit = front*1.06 > c.x/W; ctx.globalAlpha = lit?c.a:.18*c.a; ctx.fillStyle = css(lit?c.col:ink); ctx.beginPath(); ctx.roundRect(c.x,c.y,sz,sz,Math.min(3,sz*.22));
+        if(done(c.s)){ ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.5; const a = ctx.globalAlpha; ctx.globalAlpha = a*.25; ctx.fill(); ctx.globalAlpha = a; ctx.beginPath(); ctx.roundRect(c.x+.75,c.y+.75,sz-1.5,sz-1.5,Math.min(3,sz*.22)); ctx.stroke(); } else ctx.fill();
+        if(c.mark){ ctx.globalAlpha = 1; ctx.strokeStyle = css(ink); ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(c.x+1,c.y+1,sz-2,sz-2,2); ctx.stroke(); } }
+    }
+  }
+  function draw(){ if(!raf) raf = requestAnimationFrame(frame); }
+  function colours(){ pal = {critical:rgb("var(--m-crit)"),high:rgb("var(--m-high)"),medium:rgb("var(--m-med)"),low:rgb("var(--m-low)"),clean:rgb("var(--m-clean)")}; ink = rgb("var(--ink)"); draw(); }
+  function sweep(){
+    layout(); if(calm.matches){ front = 1; draw(); return; }
+    const t0 = performance.now(); front = 0; draw();
+    const tick = t => { front = Math.min(1,Math.max(0,(t-t0)/700)); draw(); if(front<1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  function listen(cv){
+    const at = e => { const r = cv.getBoundingClientRect(), x = e.clientX-r.left, y = e.clientY-r.top; return cells.find(c=>x>=c.x && x<c.x+pitch && y>=c.y && y<c.y+pitch) || null; };
+    cv.addEventListener("pointermove", e => {
+      const c = at(e); if(c===hover) return; hover = c; tip.hidden = !c; cv.style.cursor = c?"pointer":"default";
+      if(c){ tip.textContent = `${c.s.name}, ${c.s.level}, score ${c.s.score}${c.s.review?", "+c.s.review.state:""}`; const below = c.y+pitch+6; tip.style.transform = `translate(${Math.max(0,Math.min(c.x, box.clientWidth-tip.offsetWidth))}px,${below}px)`; }
+      draw();
+    });
+    cv.addEventListener("pointerleave", () => { hover = null; tip.hidden = true; draw(); });
+    cv.addEventListener("click", e => { const c = at(e); if(!c) return; if(shown && !shown.has(c.s.id)) clearFilters(); select(c.s.id); });
+  }
+  listen($("map"));
+  new ResizeObserver(() => { layout(); draw(); }).observe(box);
+  matchMedia("(prefers-color-scheme:dark)").addEventListener("change", colours);
+  return {init, draw, sweep, colours, filter:ids => { shown = ids.size===data.skills.length ? null : ids; draw(); }};
+})();
+
+theme(store("sa-theme") || "system");
+map.init();
+load(false).then(() => { const f = skill()?.findings[0]; if(f && f.severity!=="info" && !opened.size){ opened.add(fkey(f)); renderTab(); } });
+}
+</script>
+</body>
+</html>

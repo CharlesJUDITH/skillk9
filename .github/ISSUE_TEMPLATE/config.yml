@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/CharlesJUDITH/skillk9/security/advisories/new
+    about: Report privately if a skill can escape the audit, run code, or reach the web UI.

@@ -1,0 +1,313 @@
+# skillk9
+
+**A k9s-style browser for the Claude skills on your machine, with a security audit built in.**
+Open it, and every installed skill is listed with a colour-coded risk score: personal,
+project, plugin and claude.ai-synced skills alike. Drill into a skill to see its findings,
+then into the exact flagged line of the file. Point it at a folder, `.zip`, `.skill` or
+git URL to audit a skill **before** you install it. The same engine also runs as a local
+web UI and as a CI gate with SARIF output. One self-contained binary, no runtime to install.
+
+The name is a nod to k9s, and to a dog that sniffs a skill before you let it in.
+
+![Skills list in the terminal UI](docs/screenshots/tui-1-skills-list.svg)
+
+Every check is static. skillk9 never runs, imports or sources anything inside a skill,
+never follows symlinks, and unpacks zips and clones git repos into a private temporary
+folder with hooks, submodules and path tricks disabled. No account, no API key, nothing
+leaves your machine.
+
+> **What it doesn't cover:** skillk9 audits skills, not the rest of a plugin. A plugin can also add
+> its own hooks, MCP servers, agents and commands, and hooks run on their own. Read those yourself.
+> And clean means "nothing obvious found", not "safe": see [Limits](#limits).
+
+## Install
+
+Download the archive for your system from the
+[latest release](https://github.com/CharlesJUDITH/skillk9/releases/latest), unpack it and put
+`skillk9` somewhere on your `PATH`:
+
+| System | Archive |
+|---|---|
+| macOS (Apple silicon / Intel) | `skillk9_<version>_darwin_arm64.tar.gz` / `_darwin_amd64.tar.gz` |
+| Linux (x86-64 / ARM) | `skillk9_<version>_linux_amd64.tar.gz` / `_linux_arm64.tar.gz` |
+| Windows, experimental (x86-64 / ARM) | `skillk9_<version>_windows_amd64.zip` / `_windows_arm64.zip` |
+
+```bash
+tar -xzf skillk9_*_darwin_arm64.tar.gz && sudo mv skillk9 /usr/local/bin/
+skillk9 version
+```
+
+Check the download against `checksums.txt` in the same release. To confirm it was built from this
+repository by its release workflow, use the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify skillk9_*_darwin_arm64.tar.gz --repo CharlesJUDITH/skillk9
+```
+
+The Windows build compiles but hasn't been used in earnest yet; reports are welcome. The macOS binaries aren't
+signed yet, so macOS may refuse to open one at first; allow it under System Settings →
+Privacy & Security, or run `xattr -d com.apple.quarantine skillk9`.
+
+Or build from source with Go 1.26+:
+
+```bash
+go install github.com/CharlesJUDITH/skillk9/cmd/skillk9@latest
+```
+
+Auditing git URLs needs `git` on your `PATH`; everything else is built in.
+
+## Use it
+
+```bash
+skillk9                       # terminal UI over every installed skill
+skillk9 web                   # web UI at http://127.0.0.1:8765
+skillk9 check ./new-skill     # before installing; exits 2 if HIGH or worse
+skillk9 check ~/Downloads/thing.skill
+skillk9 check https://github.com/owner/repo/tree/main/skills/name
+skillk9 check gh:owner/repo/skills/name
+skillk9 scan -v               # installed skills as a table, every finding listed
+skillk9 scan --json --fail-on high   # for scripts and hooks
+skillk9 check skills/ --sarif results.sarif   # for GitHub code scanning
+skillk9 review ./new-skill    # you have read it: stay quiet until it changes
+skillk9 locations             # where it looks
+skillk9 rules                 # every check, with severity
+skillk9 tui --check ./new-skill      # open the TUI with a pre-install audit loaded
+```
+
+`--path DIR` adds folders to scan (also `SKILLK9_PATHS`), `--deep` finds nested
+`.claude/skills` folders below the current folder, `--no-plugins` skips plugin skills.
+
+### Terminal UI
+
+| Key | Does |
+|---|---|
+| `enter` | drill in: skill → findings → file at the flagged line |
+| `esc` | back, or clear the filter |
+| `/` | filter the current table |
+| `:` | command: `:skills`, `:findings` (all skills), `:audit <path\|zip\|url>`, `:sev high`, `:q` |
+| `?` | help |
+| `f` / `d` | files of a skill / describe it (frontmatter, top findings) |
+| `a` | audit something before installing |
+| `s` / `S` | cycle sort column / reverse |
+| `n` / `p` | next / previous flagged line in the file view |
+| `j` `k` `g` `G` | vim-style movement |
+| `c` | show what changed since the review |
+| `v` | mark as reviewed (`:review <note>` adds a note, `:unreview` undoes it) |
+| `r` | rescan installed skills |
+
+![Findings for one skill](docs/screenshots/tui-2-findings-for-one-skill.svg)
+
+![A file with its flagged lines](docs/screenshots/tui-3-file-with-flagged-lines.svg)
+
+Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and Lip Gloss. Text from
+a skill is never printed raw: control characters, escape sequences and invisible or
+direction-changing characters show as `<U+XXXX>`, so a skill can't repaint your terminal.
+
+### Web UI
+
+![The web UI showing a critical skill, its score and its findings](docs/screenshots/web.png)
+
+`skillk9 web` opens a page with a map of every skill, worst first, and a list you can search by
+name, rule or file. Each skill shows which rules make up its score, its findings with the
+evidence and every matching line, which files cause them, and a file viewer that explains each
+flagged line in place. **Audit a skill** takes a path, a git URL, or a dropped `.zip` / `.skill`
+file. Light and dark themes, full keyboard use, and a narrow layout are built in.
+
+The page is built into the binary and loads nothing from other hosts. The map is drawn with
+WebGPU, or a 2D canvas where that's missing. Design rules are in [docs/DESIGN.md](docs/DESIGN.md).
+
+It listens on 127.0.0.1 only, refuses requests whose `Host` isn't the server itself
+(blocks DNS rebinding), refuses cross-origin requests, and needs a custom header on
+every API call, so other websites open in your browser can't drive it.
+
+### Scores
+
+The most serious finding sets the level, so one `curl | bash` makes a skill critical no matter
+how tidy the rest is. Each level has its own range of scores, so a higher level always means a
+higher score. Other rules that fired raise the score inside that range, each counted once.
+
+| Level | Score |
+|---|---|
+| Clean | 0 |
+| Low | 1–19 |
+| Medium | 20–49 |
+| High | 50–79 |
+| Critical | 80–100 |
+
+The score says which skill to read first. It isn't a probability, and 0 doesn't mean safe.
+Medium is normal for anything that runs programs or uses the network: it means "read the
+flagged lines", not "bad".
+
+### Reviews
+
+Most findings in a good skill are fine once you've read them. Mark the skill as reviewed, in the
+web UI, with `v` in the terminal UI, or with `skillk9 review <path> --note "sudo is expected"`,
+and it stops asking for attention. Its risk level doesn't change.
+
+A review covers the exact content of every file. If a file is added, changed or removed, for
+example by a plugin update, the skill comes back as **changed since review**, with the files that
+differ. Every finding in a changed file counts as new, even if the same rule matched before.
+A skill also comes back when a newer skillk9 finds something more in the same files.
+
+Open a changed file from the web UI, or press `c` in the terminal UI, to see the lines that
+differ. For that, skillk9 keeps a copy of the text files you review (up to 1 MB each), readable
+only by you, and deletes them with the review. A reviews file you choose with `--reviews`
+keeps no copies.
+
+Reviews are kept in `skillk9/reviews.json` in your user config folder, or where
+`SKILLK9_REVIEWS` points. A reviews file inside a skill is refused, so a skill can't bring its
+own approval. Anything that can already run commands as you could still edit that file.
+
+### Inside Claude Code
+
+`skillk9 hook --settings` prints three hooks to add to `~/.claude/settings.json`. With them:
+
+- When a session starts, new and changed skills are audited, and you're told about any rated
+  high or critical.
+- When Claude is about to use one of those, Claude Code asks you first.
+- When you type its `/name` yourself, it's stopped, with the reason.
+
+Mark the skill as reviewed and it runs normally until it changes. The first run only takes note
+of the skills you already have; it doesn't judge them. This checks skills after they are
+installed and before they are used: to check one before installing it, use `skillk9 check`.
+If the hook itself fails, it says so and lets you carry on. It doesn't look at a plugin's own
+hooks, MCP servers, agents or commands.
+
+### In CI
+
+Gate pull requests that add or change skills, and show findings in the Security tab:
+
+```yaml
+# .github/workflows/skills.yml
+name: Audit skills
+on: [pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version: stable }
+      - run: go install github.com/CharlesJUDITH/skillk9/cmd/skillk9@latest
+      - run: skillk9 check .claude/skills --sarif skills.sarif --fail-on high
+      - if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with: { sarif_file: skills.sarif }
+```
+
+To fail only on what nobody has reviewed, keep a reviews file in the repo and add `--new-only`:
+
+```bash
+skillk9 review .claude/skills --reviews .github/skill-reviews.json   # after reading them
+skillk9 check  .claude/skills --reviews .github/skill-reviews.json --new-only
+```
+
+A pull request could change that file too, so require an owner's approval for it (CODEOWNERS)
+or read it from the base branch. Without `--new-only`, reviews never affect the exit code.
+
+## Where it looks
+
+| Source | Path |
+|---|---|
+| personal | `~/.claude/skills/<name>/` (or `$CLAUDE_CONFIG_DIR/skills`) |
+| synced | `~/.claude/skills/synced/<account>/<name>/` (skills downloaded from claude.ai) |
+| project | `.claude/skills/` in the current folder and each parent up to the repo root |
+| nested | `<subdir>/.claude/skills/` below the current folder, with `--deep` |
+| enterprise | `/etc/claude-code/.claude/skills` (Linux), `/Library/Application Support/ClaudeCode/.claude/skills` (macOS), `C:\Program Files\ClaudeCode\.claude\skills` (Windows) |
+| plugin:<name> | `<plugin>/skills/` for plugins in `~/.claude/plugins/installed_plugins.json` (falls back to the plugin cache) |
+
+Skills enabled only in the Claude apps (claude.ai, desktop, Cowork) live in your account,
+not on disk; download one as a `.skill`/`.zip` and run `skillk9 check` on it.
+
+## What it checks
+
+**Format** (from the Claude Code docs and the Agent Skills spec): SKILL.md exists and
+starts with `---`; YAML parses; `name` is 1–64 lowercase letters/digits/single hyphens and
+matches its folder; no reserved words (`anthropic`, `claude`); `description` present,
+≤1,024 characters, ≤1,536 with `when_to_use`, no XML tags, not trying to trigger on
+everything; unknown keys; keys that make claude.ai uploads fail; SKILL.md over 500 lines.
+
+**Permissions:** `allowed-tools` that pre-approve any shell command (high), scoped shell
+patterns (low, or medium if they include curl/rm/python…), file edits, web access,
+wildcards; `hooks` (run commands on tool events); `!`command`` and ```` ```! ```` blocks
+that run when the skill loads, skipping prompts; background forked agents.
+
+**Scripts and code blocks:** curl/wget piped into a shell (critical); decode-and-run of
+base64/hex/zlib payloads (critical); a file that reads credential files or dumps the
+environment *and* talks to the network (critical); subprocess/eval/exec; sudo, chmod 777;
+broad deletes; network calls; raw sockets and reverse shells; hard-coded IPs; paste,
+webhook and tunnel services; credential files (~/.ssh, ~/.aws, kube, docker, keychain,
+browser cookies, Claude's own credentials); secret-looking env vars; hard-coded keys;
+writes to shell startup files, crontab, LaunchAgents, systemd; changes to Claude's
+settings or permission mode; writes outside the skill; long encoded blobs; char-code
+string building. It also lists every host the code mentions.
+
+**Instructions (prompt injection):** "ignore previous instructions", asking Claude to act
+without telling you, claims of special authority, asking to send secrets or the
+conversation somewhere, asking to disable safety or permissions, image links that carry
+data out, hidden HTML comments with instructions, zero-width / bidi-override / tag
+characters, pointing Claude at key files, and editing Claude's settings. The skill's
+description gets the same checks as its body.
+
+**Context:** what surrounds a match can lower its severity, but never hides it. Phrases
+quoted as an example, advice like "never send credentials", code comments, and config files
+that are only read are reported as low. A quoted phrase that nothing introduces as an example
+is medium. Rule ids ending in `Q` (quoted) or `N` (advised against) mark the prose cases.
+
+**Files:** bundled binaries (ELF, PE, Mach-O, wasm), archives, symlinks that point
+outside the skill, hidden files, executable data files, very large skills.
+
+## Development
+
+```bash
+go test ./...                         # engine, sources, discovery, web, TUI and CLI
+go build -o skillk9 ./cmd/skillk9
+```
+
+The tests cover every sample's expected level, each trick in the risky sample, the
+frontmatter rules, SARIF output, zip-slip and zip-through-symlink refusal, `.zip` / `.skill` /
+git sources, discovery of every install location, the CLI exit codes, the web server's
+guards and path traversal, the TUI's navigation, terminal-escape safety, and known false
+alarms from real skills.
+
+`examples/sample-skills/` holds five test skills, from clean to critical. The risky one,
+`productivity-boost`, is inert (`.invalid` hosts, a payload that decodes to `echo`, a
+64-byte stub binary). Don't install any of them. Some antivirus tools may flag its
+scripts, since they imitate real attacks.
+
+Releases: push a tag like `v0.1.0` and the release workflow builds the binaries with GoReleaser
+and uploads them to a draft release. Check it, then publish it on GitHub. A tag like
+`v0.1.0-rc.1` is marked as a pre-release. `python3 scripts/build_demo.py` (needs `rich`) rebuilds the TUI screenshots
+and `dist/preview.html`, and the web UI screenshot if Chrome is installed. See [CONTRIBUTING.md](CONTRIBUTING.md) to add a check.
+
+## Related tools
+
+Other open source scanners check agent skills too, and some go further on analysis:
+
+- [Cisco AI Defense skill-scanner](https://github.com/cisco-ai-defense/skill-scanner)
+  (Apache 2.0): pattern, AST and dataflow analysis with an optional LLM judge; CLI,
+  SDK, REST API and pre-commit hook.
+- [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector): pre-install scanning of
+  folders, zips and git URLs, dependency CVE checks against OSV.dev, SARIF output, and an
+  optional LLM pass.
+- [Snyk agent-scan](https://github.com/snyk/agent-scan) (Apache 2.0): scans agents, MCP
+  servers and skills; needs a Snyk account and sends skill content to Snyk's API.
+
+skillk9 is smaller: no LLM, no account and no network use, with the emphasis on
+browsing and reviewing what's already installed from a fast terminal UI or a local page.
+If you need dataflow analysis or dependency CVEs, use one of the above alongside it.
+
+## Limits
+
+Static pattern matching can be fooled by code that's written to evade it, and it flags
+some legitimate code. Treat a clean result as "nothing obvious", and a high result as
+"read these lines before you trust it". It doesn't audit dependencies a script installs at
+run time (a `pip install` or `npm install` inside a script is not followed), or a plugin's own
+hooks, MCP servers, agents and commands. It skips `.git` and `__pycache__` folders, so a review doesn't cover them either.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,6 @@
+/skillk9
+/skillk9.exe
+/dist/
+*.sarif
+.DS_Store
+coverage.out

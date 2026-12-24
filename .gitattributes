@@ -1,0 +1,3 @@
+# The risky sample must keep its exact bytes (hidden characters, LF endings).
+examples/sample-skills/** -text
+*.sh text eol=lf
