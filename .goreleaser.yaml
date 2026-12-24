@@ -30,6 +30,7 @@ checksum:
 changelog:
   use: github
   sort: asc
+  format: "{{ .SHA }} {{ .Message }}"  # no names or email addresses
 
 release:
   draft: true       # nothing is public until you check it and click Publish on GitHub
