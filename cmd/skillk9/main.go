@@ -341,6 +341,9 @@ func printTable(rs []*audit.Report, verbose bool) {
 	nameW := 4
 	for _, r := range rs {
 		nameW = max(nameW, len([]rune(r.Name)))
+		if r.Kind == audit.KindPlugin {
+			nameW = max(nameW, len([]rune(r.Name))+9)
+		}
 	}
 	nameW = min(nameW, 32)
 	fmt.Println(bold.Render(fmt.Sprintf("%-*s  %-18s %-8s %-8s %5s %4s %4s %4s %4s  %s", nameW, "NAME", "SOURCE", "RISK", "REVIEW", "SCORE", "CRIT", "HIGH", "MED", "LOW", "PATH")))
@@ -350,6 +353,9 @@ func printTable(rs []*audit.Report, verbose bool) {
 			p = r.Origin
 		}
 		name := audit.Visible(r.Name)
+		if r.Kind == audit.KindPlugin {
+			name += " (plugin)"
+		}
 		if len([]rune(name)) > nameW {
 			name = string([]rune(name)[:nameW-1]) + "…"
 		}
@@ -359,6 +365,9 @@ func printTable(rs []*audit.Report, verbose bool) {
 	}
 	if verbose {
 		for _, r := range rs {
+			if r.Kind == audit.KindPlugin && len(r.Components) > 0 {
+				printComponents(r)
+			}
 			if len(r.Findings) == 0 {
 				continue
 			}
@@ -382,7 +391,34 @@ func printTable(rs []*audit.Report, verbose bool) {
 	for _, l := range []string{"critical", "high", "medium", "low", "clean"} {
 		parts = append(parts, fmt.Sprintf("%s %d", l, s.Levels[l]))
 	}
-	fmt.Printf("\n%d skills, %d findings · %s · %d need a look\n", s.Skills, s.Findings, strings.Join(parts, " "), s.Look)
+	what := fmt.Sprintf("%d skills", s.Skills)
+	if s.Plugins > 0 {
+		what += fmt.Sprintf(", %d plugins", s.Plugins)
+	}
+	fmt.Printf("\n%s, %d findings · %s · %d need a look\n", what, s.Findings, strings.Join(parts, " "), s.Look)
+}
+
+// printComponents lists what a plugin adds. Prompts are only counted: there can be many.
+func printComponents(r *audit.Report) {
+	fmt.Printf("\n%s\n", lipgloss.NewStyle().Bold(true).Render("What "+audit.Visible(r.Name)+" adds"))
+	count := map[string]int{}
+	for _, c := range r.Components {
+		switch c.Kind {
+		case "agent", "command", "style":
+			count[c.Kind]++
+			continue
+		}
+		runs := []rune(strings.Join(strings.Fields(c.Runs), " "))
+		if len(runs) > 110 {
+			runs = append([]rune("…"), runs[len(runs)-109:]...) // the end of a long command says what it starts
+		}
+		fmt.Printf("  %-8s %s: %s\n", c.Kind, c.When, string(runs))
+	}
+	for _, k := range []string{"agent", "command", "style"} {
+		if count[k] > 0 {
+			fmt.Printf("  %-8s %d\n", k, count[k])
+		}
+	}
 }
 
 func serve(o app.Options, host string, port int, open bool) int {

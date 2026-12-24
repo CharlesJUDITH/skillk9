@@ -41,12 +41,8 @@ type sourceLine struct {
 
 func sourceLines(text, lang string, offset int) []sourceLine {
 	var out []sourceLine
-	for _, l := range logicalLines(text, lang) {
-		t := l.text
-		if len(t) > maxLineLen {
-			t = t[:maxLineLen]
-		}
-		out = append(out, sourceLine{l.n + 1 + offset, t, lang})
+	for _, l := range windows(logicalLines(text, lang)) {
+		out = append(out, sourceLine{l.n + 1 + offset, l.text, lang})
 	}
 	return out
 }

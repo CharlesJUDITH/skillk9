@@ -46,7 +46,7 @@ func (s Store) keep(r *audit.Report) error {
 		return err
 	}
 	for _, f := range r.Files {
-		if f.Kind == "symlink" || f.Kind == "binary" || f.Kind == "archive" || f.Size > maxCopy {
+		if f.Kind == "rest" || f.Kind == "symlink" || f.Kind == "binary" || f.Kind == "archive" || f.Size > maxCopy {
 			continue
 		}
 		b, err := audit.ReadScanned(r, f, maxCopy)

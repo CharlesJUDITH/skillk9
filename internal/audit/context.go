@@ -48,6 +48,20 @@ func logicalLines(text, lang string) []logicalLine {
 	return out
 }
 
+// windows cuts very long lines into overlapping pieces, so padding can't push a command out of sight.
+func windows(lines []logicalLine) []logicalLine {
+	const overlap = 1000
+	var out []logicalLine
+	for _, l := range lines {
+		for len(l.text) > maxLineLen {
+			out = append(out, logicalLine{l.n, l.text[:maxLineLen]})
+			l.text = l.text[maxLineLen-overlap:]
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 var (
 	hashLangs  = set("py python python3 sh bash zsh shell fish rb ruby pl perl yaml yml toml ini conf r ps1 powershell dockerfile")
 	slashLangs = set("js mjs cjs ts tsx jsx javascript typescript go rs rust java kt kotlin swift c cpp cs php")

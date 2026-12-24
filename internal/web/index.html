@@ -101,6 +101,8 @@ h2{font-size:28px;line-height:1.15;font-weight:600;text-wrap:balance;overflow-wr
 .diff{position:relative}.diff .ln.add{background:var(--sunk);font-weight:600}.diff .ln.del{color:var(--mut);text-decoration:line-through}
 .diff .ln.gap{color:var(--mut)}.diff .op{display:inline-block;width:2ch;text-decoration:none}
 .warn{padding:0 0 12px;color:var(--crit)}
+.parts{margin-top:24px}.parts h3{font-size:16px}.part{border-top:1px solid var(--line);padding:12px 0;margin-top:12px}.part pre,.part summary{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px}
+.parts summary{cursor:pointer;min-height:24px}.parts .all>summary{min-height:44px;padding-top:12px}.part .lines{margin-top:6px;gap:4px 16px}
 .facts{display:flex;flex-wrap:wrap;gap:8px 32px;margin-top:20px}
 .facts dt{font-size:13px;color:var(--mut)}.facts dd{overflow-wrap:anywhere}
 .tabs{display:flex;gap:24px;border-bottom:1px solid var(--line);margin-top:28px;overflow-x:auto}
@@ -257,6 +259,16 @@ const needsLook = s => s.review ? s.review.state==="changed" : ["critical","high
 const done = s => s.review?.state==="reviewed";
 const day = iso => new Date(iso).toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"});
 const skill = () => data.skills.find(s => s.id === cur);
+const isPlugin = s => s?.kind === "plugin";
+const noun = s => isPlugin(s) ? "plugin" : "skill";
+const slash = p => p.replaceAll("\\","/");
+// The skills a plugin brings, and the plugin a skill came with.
+const skillsOf = p => data.skills.filter(s => !isPlugin(s) && s.source===p.source && (slash(s.root)+"/").startsWith(slash(p.root)+"/"));
+const pluginOf = s => isPlugin(s) ? null : data.skills.find(p => isPlugin(p) && p.source===s.source && (slash(s.root)+"/").startsWith(slash(p.root)+"/"));
+const tally = ss => { const p = ss.filter(isPlugin).length, k = ss.length-p; return p ? k ? `${many(k,"skill")} and ${many(p,"plugin")}` : many(p,"plugin") : many(k,"skill"); };
+const PART = {hook:["Hooks","Run by themselves when something happens"], monitor:["Background commands","Keep running while you work"], module:["Modules","Run inside Claude Code"],
+  mcp:["MCP servers","Programs and services Claude gets tools from"], install:["Install scripts","May run when the plugin's packages are installed"], lsp:["Language servers","Started for matching files"], bin:["Shell commands","Claude can run these by name"],
+  workflow:["Workflows","Run when started"], agent:["Agents","Instructions for subagents"], command:["Commands","Instructions you start with a /name"], style:["Output styles","Change how Claude answers"]};
 
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),3500); }
 
@@ -269,7 +281,7 @@ async function api(path, opts={}){
 
 function setData(d){
   data = d;
-  for(const s of data.skills) s._hay = [s.name, s.source, s.level, s.origin, s.description, ...s.findings.flatMap(f=>[f.rule, f.title, f.file, f.category])].join(" ").toLowerCase();
+  for(const s of data.skills) s._hay = [s.name, s.source, s.level, s.origin, s.description, s.kind||"skill", ...(s.components||[]).flatMap(c=>[c.name, c.runs.slice(0,600)]), ...s.findings.flatMap(f=>[f.rule, f.title, f.file, f.category])].join(" ").toLowerCase();
 }
 
 async function load(rescan){
@@ -305,18 +317,19 @@ function keepFocus(fn){
 function renderTop(vis){
   const n = data.summary.levels || {}, todo = data.skills.filter(needsLook).length, all = data.skills.length;
   $("warn").hidden = !data.review_error; $("warn").textContent = data.review_error ? `Reviews aren't shown: ${data.review_error}` : "";
-  $("subline").textContent = !all ? "No skills found" : todo ? `${todo} of ${many(all,"skill")} need${todo===1?"s":""} a look` : `None of ${many(all,"skill")} need a look`;
+  $("subline").textContent = !all ? "No skills found" : todo ? `${todo} of ${tally(data.skills)} need${todo===1?"s":""} a look` : `None of ${tally(data.skills)} need a look`;
   $("levels").innerHTML = `<button class="pill" type="button" data-look="1" aria-pressed="${look}" ${todo||look?"":"disabled"}>Needs a look <b class="num">${todo}</b></button>` + LV.map(l => `<button class="pill ${l}" type="button" data-lv="${l}" aria-pressed="${level===l}" ${n[l]?"":"disabled"}><span class="sq"></span>${cap(l)} <b class="num">${n[l]||0}</b></button>`).join("") +
     (vis.length !== all ? `<span class="shown num">Showing ${vis.length} of ${all}</span><button class="link" type="button" data-act="clear">Show all</button>` : "");
-  $("map").setAttribute("aria-label", `Risk map, one square per skill: ${LV.map(l=>`${n[l]||0} ${l}`).join(", ")}. The list below has the same skills.`);
+  $("map").setAttribute("aria-label", `Risk map, one square per skill or plugin: ${LV.map(l=>`${n[l]||0} ${l}`).join(", ")}. The list below has the same ones.`);
 }
 
 function renderList(){
   const vis = visible();
   const group = s => s.source==="pre-install" ? 0 : s.review?.state==="changed" ? 1 : needsLook(s) ? 2 : done(s) ? 4 : 3;
-  const groups = ["Audited, not installed", "Changed since review", "Needs a look", "Low or clean", "Reviewed"].map((t,i)=>[t, vis.filter(s=>group(s)===i)]).filter(g=>g[1].length);
-  $("list").innerHTML = groups.map(([t, ss]) => `<div class="group num">${t} (${ss.length})</div>${ss.map(s => `<button class="item ${s.level} ${done(s)?"done":""}" type="button" data-id="${esc(s.id)}" aria-current="${s.id===cur}"><span class="sq"></span><span><span class="nm">${esc(s.name)}</span><span class="src">${esc(s.source.replace(":"," "))}, ${s.review?.state==="changed" ? "changed" : many(s.findings.length,"finding")}</span></span><span class="score num"><span class="sr">${s.level}, score </span>${s.score}</span></button>`).join("")}`).join("")
-    || (data.skills.length ? `<div class="empty"><p>No skill matches this search and level.</p><button class="btn" type="button" data-act="clear">Show all skills</button></div>` : "");
+  const by = $("sort").value, src = s => s.source.replace(":"," ");
+  const groups = by==="source" ? [...Map.groupBy(vis, src)].map(([k,ss]) => [cap(k), ss.sort((a,b)=>isPlugin(b)-isPlugin(a))]) : ["Audited, not installed", "Changed since review", "Needs a look", "Low or clean", "Reviewed"].map((t,i)=>[t, vis.filter(s=>group(s)===i)]).filter(g=>g[1].length);
+  $("list").innerHTML = groups.map(([t, ss]) => `<div class="group num">${t} (${ss.length})</div>${ss.map(s => `<button class="item ${s.level} ${done(s)?"done":""}" type="button" data-id="${esc(s.id)}" aria-current="${s.id===cur}"><span class="sq"></span><span><span class="nm">${esc(s.name)}</span><span class="src">${isPlugin(s)&&s.source.startsWith("plugin:")?"plugin":(isPlugin(s)?"plugin, ":"")+esc(s.source.replace(":"," "))}, ${s.review?.state==="changed" ? "changed" : many(s.findings.length,"finding")}</span></span><span class="score num"><span class="sr">${s.level}, score </span>${s.score}</span></button>`).join("")}`).join("")
+    || (data.skills.length ? `<div class="empty"><p>Nothing matches this search and level.</p><button class="btn" type="button" data-act="clear">Show all</button></div>` : "");
   renderTop(vis); map.filter(new Set(vis.map(s=>s.id)));
 }
 
@@ -336,10 +349,11 @@ function scale(s){
 function renderDetail(){
   const s = skill();
   if(!s){ $("detail").innerHTML = `<div class="empty"><p>No skills are installed where skillk9 looks. Audit one before you install it, or restart with <code>--path</code> to add a folder.</p><button class="btn" type="button" data-act="audit">Audit a skill</button></div>`; return; }
-  const ps = parts(s), top = ps[0];
+  if(!isPlugin(s) && (tab==="parts" || tab==="skills")) tab = "findings";
+  const ps = parts(s), top = ps[0], from = pluginOf(s);
   const why = top ? `Worst finding: ${esc(top.title)}` : "Nothing rated low or above";
   $("detail").innerHTML = `<div class="inner">
-    <h2>${esc(s.name)}</h2>
+    <h2>${esc(s.name)}${isPlugin(s)?` <span class="mut" style="font-weight:400">plugin</span>`:""}</h2>
     <p class="desc clip">${esc(s.description || "No description")}</p>
     <button class="link" type="button" data-act="more" hidden>Show full description</button>
     <div class="verdict ${s.level}"><span class="lv">${s.level==="clean"?"Clean":cap(s.level)+" risk"}</span><span>${why}</span></div>
@@ -351,8 +365,9 @@ function renderDetail(){
       <div><dt>Source</dt><dd>${esc(s.source.replace(":"," "))}</dd></div>
       <div><dt>Size</dt><dd class="num">${many(s.files.length,"file")}, ${size(s.total_size)}</dd></div>
       <div><dt>${s.source==="pre-install"?"Audited from":"Folder"}</dt><dd><code>${esc(s.source==="pre-install"?s.origin:s.root)}</code></dd></div>
+      ${from?`<div><dt>Part of</dt><dd><button class="link" type="button" data-id="${esc(from.id)}">${esc(from.name)} plugin</button></dd></div>`:""}
     </dl>
-    <div class="tabs" role="tablist" aria-label="Skill details">${[["findings",`Findings (${s.findings.length})`],["flow","What causes them"],["files",`Files (${s.files.length})`],["frontmatter","Frontmatter"]].map(([k,t])=>`<button type="button" role="tab" id="tab-${k}" aria-controls="tabBody" data-tab="${k}" aria-selected="${tab===k}" tabindex="${tab===k?0:-1}">${t}</button>`).join("")}</div>
+    <div class="tabs" role="tablist" aria-label="Skill details">${[...(isPlugin(s)?[["parts",`What it adds (${s.components?.length||0})`]]:[]),["findings",`Findings (${s.findings.length})`],...(isPlugin(s)?[["skills",`Skills (${skillsOf(s).length})`]]:[]),["flow","What causes them"],["files",`Files (${s.files.length})`],["frontmatter",isPlugin(s)?"Manifest":"Frontmatter"]].map(([k,t])=>`<button type="button" role="tab" id="tab-${k}" aria-controls="tabBody" data-tab="${k}" aria-selected="${tab===k}" tabindex="${tab===k?0:-1}">${t}</button>`).join("")}</div>
     <div id="tabBody" role="tabpanel" aria-labelledby="tab-${tab}"></div></div>`;
   const de = document.querySelector(".desc"); document.querySelector('[data-act="more"]').hidden = de.scrollHeight <= de.clientHeight + 1;
   renderReview(); renderTab();
@@ -363,13 +378,13 @@ function renderReview(){
   const form = `<form id="revForm"><input id="note" type="text" maxlength="500" aria-label="Note, optional" placeholder="Why this is fine (optional)" value="${esc(r?.note||"")}" autocomplete="off"><button class="btn pri" type="submit">Save review</button><button class="btn" type="button" data-act="unmark-form">Cancel</button></form>`;
   const mark = label => marking ? "" : `<button class="btn" type="button" data-act="mark">${label}</button>`;
   let text;
-  if(!s.fingerprint) text = `<div><p>This skill can't be marked as reviewed: it has a file that's too large or unreadable, or too many files, so a later change could go unnoticed.</p></div>`;
+  if(!s.fingerprint) text = `<div><p>This ${noun(s)} can't be marked as reviewed: it has a file that's too large or unreadable, or too many files, so a later change could go unnoticed.</p></div>`;
   else if(!r) text = `<div><p>${needsLook(s) ? "Read the findings, then mark it as reviewed. It comes back if any file changes." : "Mark it as reviewed to be told when any file changes."}</p></div>${mark("Mark as reviewed")}`;
   else if(r.state==="reviewed") text = `<div><p>Reviewed on ${esc(day(r.at))}. No file has changed since.</p>${r.note?`<p class="mut">${esc(r.note)}</p>`:""}</div>${mark("Edit note")}<button class="btn" type="button" data-act="unreview">Undo review</button>`;
   else {
     const c = r.changes;
-    text = `<div><p><b>Changed since your review on ${esc(day(r.at))}.</b> ${c.length ? `${many(c.length,"file")} differ${c.length===1?"s":""}` : "The files are the same, but skillk9 now checks for more"}, and ${r.new ? `${many(r.new,"finding")} ${r.new===1?"needs":"need"} reading` : "no finding is new"}.</p>
-      ${c.length?`<ul>${c.slice(0,8).map(x=>`<li>${cap(x.kind)} <button class="link mono" type="button" data-diff="${esc(x.path)}" aria-label="Show what changed in ${esc(x.path)}">${esc(x.path)}</button></li>`).join("")}${c.length>8?`<li class="mut">and ${c.length-8} more</li>`:""}</ul>`:""}
+    text = `<div><p><b>Changed since your review on ${esc(day(r.at))}.</b> ${c.length ? `${many(c.length, c.some(x=>x.path.endsWith("/")) ? "item" : "file")} differ${c.length===1?"s":""}` : "The files are the same, but skillk9 now checks for more"}, and ${r.new ? `${many(r.new,"finding")} ${r.new===1?"needs":"need"} reading` : "no finding is new"}.</p>
+      ${c.length?`<ul>${c.slice(0,8).map(x=>`<li>${cap(x.kind)} ${x.path.endsWith("/") ? esc(x.path.slice(0,-1)) : `<button class="link mono" type="button" data-diff="${esc(x.path)}" aria-label="Show what changed in ${esc(x.path)}">${esc(x.path)}</button>`}</li>`).join("")}${c.length>8?`<li class="mut">and ${c.length-8} more</li>`:""}</ul>`:""}
       ${r.note?`<p class="mut" style="margin-top:8px">Your note then: ${esc(r.note)}</p>`:""}</div>${mark("Mark as reviewed again")}`;
   }
   el.innerHTML = `<div class="rev">${text}${marking && s.fingerprint ? form : ""}</div>`;
@@ -392,11 +407,11 @@ function renderTab(){
   document.querySelectorAll("[data-tab]").forEach(b => { const on = b.dataset.tab===tab; b.setAttribute("aria-selected", on); b.tabIndex = on?0:-1; });
   $("tabBody").setAttribute("aria-labelledby", "tab-"+tab);
   if(file){ diffing ? renderDiff() : renderFile(); return; }
-  $("tabBody").innerHTML = {findings:findingsTab, flow:flowTab, files:filesTab, frontmatter:s=>`<pre class="fm" tabindex="0">${esc(Object.keys(s.frontmatter||{}).length ? yamlish(s.frontmatter) : "No frontmatter")}</pre>`}[tab](s);
+  $("tabBody").innerHTML = {findings:findingsTab, flow:flowTab, files:filesTab, parts:partsTab, skills:skillsTab, frontmatter:s=>`<pre class="fm" tabindex="0">${esc(Object.keys(s.frontmatter||{}).length ? yamlish(s.frontmatter) : isPlugin(s) ? "No manifest" : "No frontmatter")}</pre>`}[tab](s);
 }
 
 function findingsTab(s){
-  if(!s.findings.length) return `<p class="empty">No check matched anything in this skill. That means nothing obvious was found, not that it's proven safe.</p>`;
+  if(!s.findings.length) return `<p class="empty">No check matched anything in this ${noun(s)}. That means nothing obvious was found, not that it's proven safe.</p>`;
   const have = SV.filter(v=>s.counts[v]);
   if(sev && !s.counts[sev]) sev = null;
   if(cat && !s.findings.some(f=>f.category===cat)) cat = null;
@@ -404,7 +419,7 @@ function findingsTab(s){
   return `<div class="bar">${have.length>1?have.map(v=>`<button class="pill ${v}" type="button" data-sev="${v}" aria-pressed="${sev===v}"><span class="sq"></span>${cap(v)} <b class="num">${s.counts[v]}</b></button>`).join(""):""}
     ${cat?`<button class="pill" type="button" data-cat="${esc(cat)}" aria-pressed="true">${esc(DOES[cat]||cat)}<span aria-hidden="true">×</span><span class="sr">, remove filter</span></button>`:""}</div>` +
     (fs.length ? fs.map(([f,i]) => { const o = opened.has(fkey(f)); return `<div class="f ${f.severity}">
-      <h3><button type="button" data-f="${i}" aria-expanded="${o}"><span class="sq"></span><span class="lv">${cap(f.severity)}</span><span>${f.new?`<span class="new">New</span>`:""}${esc(f.title)}</span><code class="loc">${esc(f.file||"Whole skill")}${f.line?":"+f.line:""}</code></button></h3>
+      <h3><button type="button" data-f="${i}" aria-expanded="${o}"><span class="sq"></span><span class="lv">${cap(f.severity)}</span><span>${f.new?`<span class="new">New</span>`:""}${esc(f.title)}</span><code class="loc">${esc(f.file||"Whole "+noun(s))}${f.line?":"+f.line:""}</code></button></h3>
       ${o?findingBody(s,f):""}</div>`; }).join("") : `<p class="empty">No finding has both this severity and this type.</p>`);
 }
 
@@ -431,7 +446,7 @@ function flowTab(s){
   const edges = new Map();
   for(const f of fs){ const k = L.get(f.file||"")+"-"+R.get(f.category), e = edges.get(k) || {a:L.get(f.file||""), b:R.get(f.category), n:0, w:9}; e.n++; e.w = Math.min(e.w, rank(f)); edges.set(k,e); }
   const H = Math.max(left.length,right.length)*56, y = i => i*56+24;
-  const node = (g, side, i) => { const lab = side==="l" ? (g.more ? many(g.more,"more file") : g.k || "Whole skill") : DOES[g.k] || g.k;
+  const node = (g, side, i) => { const lab = side==="l" ? (g.more ? many(g.more,"more file") : g.k || "Whole "+noun(s)) : DOES[g.k] || g.k;
     const act = side==="l" ? (g.more ? `data-tab="files"` : g.k ? `data-open="${esc(g.k)}" data-line="0"` : "") : `data-cat="${esc(g.k)}"`;
     const tag = act ? "button" : "div";
     return `<${tag} class="node ${SV[g.w]}" ${act?'type="button" '+act:""} data-node="${side}${i}" title="${esc(lab)}"><span class="sq"></span><span class="${side==="l"&&g.k?"mono":""}">${esc(lab)}</span><span class="mut num"><span class="sr">${SV[g.w]}, findings: </span>${g.n}</span></${tag}>`; };
@@ -448,10 +463,35 @@ function trace(el){
   box.querySelectorAll("path").forEach(p => { if(p.dataset.a===id || p.dataset.b===id){ p.classList.add("on"); box.querySelector(`[data-node="${p.dataset.a===id?p.dataset.b:p.dataset.a}"]`).classList.add("on"); } });
 }
 
+// What a plugin adds: things that run by themselves first, prompts last.
+function partsTab(s){
+  const cs = s.components || [];
+  if(!cs.length) return `<p class="empty">This plugin adds nothing besides its skills: no hooks, servers, agents or commands.</p>`;
+  return Object.entries(PART).map(([k,[title,what]]) => {
+    const own = cs.filter(c=>c.kind===k); if(!own.length) return "";
+    const prompt = ["agent","command","style"].includes(k), files = c => [...new Set([c.file, ...c.uses])].filter(p=>s.files.some(f=>f.path===p));
+    const worst = c => SV.find(v => s.findings.some(f => f.severity===v && (f.file===c.file && (prompt || f.line===c.line || f.lines?.includes(c.line)) || c.uses.includes(f.file))));
+    const rows = own.map(c => { const w = worst(c); return `<div class="part">
+      <p><b>${esc(c.name)}</b> <span class="mut">${esc(c.when)}</span>${w&&w!=="info"?` <span class="lv ${w}">${cap(w)}</span>`:""}</p>
+      ${c.runs ? prompt ? `<p class="mut clip">${esc(c.runs)}</p>` : c.runs.length>260 ? `<details><summary>${esc("…"+c.runs.slice(-160))}</summary><pre>${esc(c.runs)}</pre></details>` : `<pre>${esc(c.runs)}</pre>` : ""}
+      <p class="lines">${files(c).map(p=>`<button class="link mono" type="button" data-open="${esc(p)}" data-line="${p===c.file?c.line:0}">${esc(p)}</button>`).join("")}</p></div>`; }).join("");
+    const head = `<h3>${title} (${own.length})</h3><p class="mut">${what}</p>`;
+    return prompt && own.length>8 ? `<section class="parts">${head}<details class="all"><summary>Show all ${own.length}</summary>${rows}</details></section>` : `<section class="parts">${head}${rows}</section>`;
+  }).join("");
+}
+
+function skillsTab(s){
+  const ks = skillsOf(s);
+  if(!ks.length) return `<p class="empty">This plugin has no skills.</p>`;
+  const n = LV.filter(l=>l!=="clean").map(l=>[ks.filter(k=>k.level===l).length,l]).filter(([c])=>c);
+  return `<p style="margin:16px 0 8px">${n.length?`${n.map(([c,l])=>`${c} ${l}`).join(", ")}, and the rest clean.`:"All of them are clean."} <span class="mut">Skills are rated and reviewed one by one, so they don't change the plugin's own level.</span></p>
+    <div class="scroll"><table><thead><tr><th>Skill</th><th>Risk</th><th>Review</th></tr></thead><tbody>${ks.map(k=>`<tr><td><button class="link" type="button" data-id="${esc(k.id)}">${esc(k.name)}</button></td><td><span class="lv ${k.level}">${cap(k.level)}</span></td><td>${k.review?cap(k.review.state):`<span class="mut">None</span>`}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
 function filesTab(s){
   return `<div class="scroll"><table><thead><tr><th>Path</th><th class="opt">Kind</th><th class="r opt">Size</th><th>Findings</th></tr></thead><tbody>${s.files.map(fe => {
     const n = s.findings.filter(f=>f.file===fe.path), w = SV.find(v=>n.some(f=>f.severity===v));
-    return `<tr><td><button class="link" type="button" data-open="${esc(fe.path)}" data-line="0">${esc(fe.path)}</button>${fe.link_target?` <span class="mut">links to</span> <code>${esc(fe.link_target)}</code>`:""}</td><td class="opt">${esc(fe.kind)}${fe.executable?", executable":""}</td><td class="r num opt">${size(fe.size)}</td><td>${n.length?`<span class="lv num ${w}">${n.length} ${n.length>1?"up to ":""}${w}</span>`:`<span class="mut">None</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+    return `<tr><td>${fe.kind==="rest"?`${esc(cap(fe.path.replace("/","")))} <span class="mut">${fe.path.startsWith("other")?"nothing seen to use them; watched for changes only":"extra settings from its marketplace"}</span>`:`<button class="link" type="button" data-open="${esc(fe.path)}" data-line="0">${esc(fe.path)}</button>`}${fe.link_target?` <span class="mut">links to</span> <code>${esc(fe.link_target)}</code>`:""}</td><td class="opt">${esc(fe.kind)}${fe.executable?", executable":""}</td><td class="r num opt">${fe.kind==="rest"?"":size(fe.size)}</td><td>${n.length?`<span class="lv num ${w}">${n.length} ${n.length>1?"up to ":""}${w}</span>`:`<span class="mut">None</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 
 function yamlish(o, ind=""){
@@ -519,7 +559,7 @@ function closeFile(){
 function render(){ renderList(); renderDetail(); }
 function select(id, from){
   if(!id) return;
-  cur = id; file = null; sev = cat = null; marking = false; opened.clear(); store("sa-cur", id);
+  cur = id; file = null; if(isPlugin(skill())) tab = "parts"; sev = cat = null; marking = false; opened.clear(); store("sa-cur", id);
   document.querySelectorAll(".item").forEach(b => b.setAttribute("aria-current", b.dataset.id===id));
   if(from!=="list") document.querySelector(`.item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block:"nearest"});
   const fs = skill().findings, first = fs.find(f=>f.new) || fs[0]; if(first && first.severity!=="info") opened.add(fkey(first));
@@ -582,7 +622,7 @@ $("theme").addEventListener("click", () => theme(THEMES[(THEMES.indexOf(store("s
 $("rescan").addEventListener("click", async () => {
   if(DEMO){ toast("This preview uses sample data. Rescanning works in the app on your computer."); return; }
   const b = $("rescan"); b.disabled = true; b.textContent = "Scanning…";
-  try { await load(true); toast(`Rescanned ${many(data.skills.length,"skill")}`); } catch(e){ toast("Rescan failed: " + e.message); }
+  try { await load(true); toast(`Rescanned ${tally(data.skills)}`); } catch(e){ toast("Rescan failed: " + e.message); }
   b.disabled = false; b.textContent = "Rescan";
 });
 

@@ -16,9 +16,10 @@ never follows symlinks, and unpacks zips and clones git repos into a private tem
 folder with hooks, submodules and path tricks disabled. No account, no API key, nothing
 leaves your machine.
 
-> **What it doesn't cover:** skillk9 audits skills, not the rest of a plugin. A plugin can also add
-> its own hooks, MCP servers, agents and commands, and hooks run on their own. Read those yourself.
-> And clean means "nothing obvious found", not "safe": see [Limits](#limits).
+Plugins get their own audit: the hooks, MCP servers, background commands, agents and commands they
+add, and the bundled scripts those run. See [Plugins](#plugins).
+
+> **Clean means "nothing obvious found", not "safe".** See [Limits](#limits).
 
 ## Install
 
@@ -75,7 +76,7 @@ skillk9 tui --check ./new-skill      # open the TUI with a pre-install audit loa
 ```
 
 `--path DIR` adds folders to scan (also `SKILLK9_PATHS`), `--deep` finds nested
-`.claude/skills` folders below the current folder, `--no-plugins` skips plugin skills.
+`.claude/skills` folders below the current folder, `--no-plugins` skips plugins and their skills.
 
 ### Terminal UI
 
@@ -158,20 +159,35 @@ Reviews are kept in `skillk9/reviews.json` in your user config folder, or where
 `SKILLK9_REVIEWS` points. A reviews file inside a skill is refused, so a skill can't bring its
 own approval. Anything that can already run commands as you could still edit that file.
 
+### Plugins
+
+A skill waits until Claude picks it. A plugin's hooks run by themselves, so skillk9 lists each
+installed plugin next to its skills and shows, in plain words, when each hook runs, the exact
+command, and the scripts behind it. The same goes for MCP and language servers, background
+commands, modules, install scripts and anything in `bin/`. Agents, commands and output styles are
+checked like a SKILL.md.
+
+`skillk9 check` does this before you install, for one plugin or a whole marketplace.
+
+Scripts are found by following file names, from what the plugin starts to what those scripts load.
+Files nothing seems to use aren't rated, only counted (`PLG003`), but a review covers them too: any
+change brings the plugin back. A plugin's level doesn't include its skills, which are rated and
+reviewed one by one.
+
 ### Inside Claude Code
 
 `skillk9 hook --settings` prints three hooks to add to `~/.claude/settings.json`. With them:
 
-- When a session starts, new and changed skills are audited, and you're told about any rated
-  high or critical.
-- When Claude is about to use one of those, Claude Code asks you first.
+- When a session starts, new and changed skills and plugins are audited, and you're told about any
+  rated high or critical.
+- When Claude is about to use one of those skills, Claude Code asks you first.
 - When you type its `/name` yourself, it's stopped, with the reason.
 
 Mark the skill as reviewed and it runs normally until it changes. The first run only takes note
 of the skills you already have; it doesn't judge them. This checks skills after they are
 installed and before they are used: to check one before installing it, use `skillk9 check`.
-If the hook itself fails, it says so and lets you carry on. It doesn't look at a plugin's own
-hooks, MCP servers, agents or commands.
+If the hook itself fails, it says so and lets you carry on. For plugins it can only warn: a plugin's
+own hooks may already have run by then, so check a plugin before you install it.
 
 ### In CI
 
@@ -217,7 +233,7 @@ or read it from the base branch. Without `--new-only`, reviews never affect the 
 | project | `.claude/skills/` in the current folder and each parent up to the repo root |
 | nested | `<subdir>/.claude/skills/` below the current folder, with `--deep` |
 | enterprise | `/etc/claude-code/.claude/skills` (Linux), `/Library/Application Support/ClaudeCode/.claude/skills` (macOS), `C:\Program Files\ClaudeCode\.claude\skills` (Windows) |
-| plugin:<name> | `<plugin>/skills/` for plugins in `~/.claude/plugins/installed_plugins.json` (falls back to the plugin cache) |
+| plugin:<name> | the plugin itself, `<plugin>/skills/` and skill folders its manifest names, for plugins in `~/.claude/plugins/installed_plugins.json` (falls back to the plugin cache) |
 
 Skills enabled only in the Claude apps (claude.ai, desktop, Cowork) live in your account,
 not on disk; download one as a `.skill`/`.zip` and run `skillk9 check` on it.
@@ -257,6 +273,12 @@ description gets the same checks as its body.
 quoted as an example, advice like "never send credentials", code comments, and config files
 that are only read are reported as low. A quoted phrase that nothing introduces as an example
 is medium. Rule ids ending in `Q` (quoted) or `N` (advised against) mark the prose cases.
+
+**Plugins:** commands that run by themselves (medium), hooks that send session events to a web
+address (high), MCP servers over plain HTTP or downloaded as a bundle (high), packages run without a
+fixed version (medium), `bin/` files that replace a common command such as `git` (high), paths that
+leave the plugin (high), code in folders like `.git` (high), and plugin files that can't be read
+(medium). The commands and scripts themselves get all the checks above.
 
 **Files:** bundled binaries (ELF, PE, Mach-O, wasm), archives, symlinks that point
 outside the skill, hidden files, executable data files, very large skills.
@@ -306,8 +328,9 @@ If you need dataflow analysis or dependency CVEs, use one of the above alongside
 Static pattern matching can be fooled by code that's written to evade it, and it flags
 some legitimate code. Treat a clean result as "nothing obvious", and a high result as
 "read these lines before you trust it". It doesn't audit dependencies a script installs at
-run time (a `pip install` or `npm install` inside a script is not followed), or a plugin's own
-hooks, MCP servers, agents and commands. It skips `.git` and `__pycache__` folders, so a review doesn't cover them either.
+run time (a `pip install` or `npm install` inside a script is not followed), or the code of
+an MCP server or package that a plugin fetches. In a plugin, a script whose name is put together at
+run time can be missed. It skips `.git` and `__pycache__` folders, so a review doesn't cover them either.
 
 ## License
 

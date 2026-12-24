@@ -49,6 +49,9 @@ func SARIF(rs []*Report, version string) map[string]any {
 			file := f.File
 			if file == "" {
 				file = "SKILL.md"
+				if rep.Kind == KindPlugin {
+					file = manifestPath
+				}
 			}
 			p := filepath.Join(root, filepath.FromSlash(file))
 			uri := p

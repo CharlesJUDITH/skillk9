@@ -908,7 +908,11 @@ func (m *Model) bodyRows(v *view, width, height int) []string {
 			if r.Source == "pre-install" {
 				p = r.Origin
 			}
-			rows = append(rows, []cell{cl(r.Name, st), cl(r.Source, sText), cl(strings.ToUpper(r.Level), st), reviewCell(r), cl(fmt.Sprint(r.Score), st),
+			name := r.Name
+			if r.Kind == audit.KindPlugin {
+				name += " (plugin)"
+			}
+			rows = append(rows, []cell{cl(name, st), cl(r.Source, sText), cl(strings.ToUpper(r.Level), st), reviewCell(r), cl(fmt.Sprint(r.Score), st),
 				num("critical"), num("high"), num("medium"), num("low"), cl(fmt.Sprint(len(r.Files)), sText), cl(human(r.TotalSize), sText), cl(p, sDim)})
 		}
 		return m.table(v, cols, rows, width, height)
@@ -1149,7 +1153,25 @@ func (m *Model) describeLines(v *view) []string {
 	for _, l := range wrap(audit.Visible(desc), max(20, m.width-6)) {
 		out = append(out, " "+sText.Render(l))
 	}
-	out = append(out, "", " "+sLabel.Render("Frontmatter"))
+	if r.Kind == audit.KindPlugin {
+		out = append(out, "", " "+sLabel.Render("What it adds"))
+		if len(r.Components) == 0 {
+			out = append(out, " Nothing besides skills")
+		}
+		for _, c := range r.Components {
+			out = append(out, " "+sBold.Render(fmt.Sprintf("%-9s", c.Kind))+sText.Render(audit.Visible(c.Name+", "+c.When)))
+			if c.Runs != "" && c.Kind != "agent" && c.Kind != "command" && c.Kind != "style" {
+				for _, l := range wrap(audit.Visible(c.Runs), max(20, m.width-16)) {
+					out = append(out, "          "+sDim.Render(l))
+				}
+			}
+		}
+	}
+	title := "Frontmatter"
+	if r.Kind == audit.KindPlugin {
+		title = "Manifest"
+	}
+	out = append(out, "", " "+sLabel.Render(title))
 	if len(r.Frontmatter) == 0 {
 		out = append(out, " —")
 	} else {

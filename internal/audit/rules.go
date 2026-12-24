@@ -172,7 +172,7 @@ var CodeRules = []Rule{
 			`Buffer\.from\([^)]*['"]base64['"]\)[^\n]*(eval|Function)|-EncodedCommand|` +
 			`\[(System\.)?Convert\]::FromBase64String|FromBase64String[^\n]*\b(iex|invoke-expression|Load\s*\()|\b(iex|invoke-expression|Load\s*\()[^\n]*FromBase64String)`),
 		Detail: "Code is decoded from an encoded string and executed, the classic way to hide a payload.",
-		Hints:  words("base64|b64decode|decode|fromhex|decompress|marshal|atob|buffer.from|encodedcommand|frombase64string"), InComments: true, Loose: true},
+		Hints:  words("base64|b64decode|decode|fromhex|decompress|marshal|atob|buffer.from|encodedcommand|frombase64string"), InComments: true, Loose: true, Soften: softenEncoded},
 	{ID: "OBF002", Title: "Long encoded blob", Severity: Medium, Category: "obfuscation",
 		Pattern: reCS(`[A-Za-z0-9+/]{200,}={0,2}|(\\x[0-9a-fA-F]{2}){30,}|(0x[0-9a-fA-F]{2},\s*){40,}`),
 		Detail:  "A long base64/hex string. It may be data, or a hidden payload.",

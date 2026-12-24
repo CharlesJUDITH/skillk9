@@ -88,6 +88,7 @@ func (h Hook) start(ev event) (*output, error) {
 	if err != nil {
 		return nil, err
 	}
+	oldFile := !known[pluginsNoted]
 	var fresh []*audit.Report
 	added := false
 	for _, f := range installed(ev.Cwd) {
@@ -100,11 +101,41 @@ func (h Hook) start(ev event) (*output, error) {
 			fresh = append(fresh, audit.AuditSkill(f.Dir, f.Source, ""))
 		}
 	}
+	// Plugins themselves: the first time, also after an update from a version that
+	// didn't look at them, what's there is only noted.
+	hashes := map[string]string{}
+	for _, p := range discover.Plugins() {
+		fp := audit.PluginHash(p.Dir, p.Skills, p.Entry)
+		switch {
+		case fp != "" && known[fp]:
+		case oldFile:
+			if fp != "" {
+				known[fp] = true
+			}
+		default:
+			r := audit.AuditPlugin(p.Dir, p.Name, p.Source, "", p.Skills, p.Entry)
+			hashes[r.ID] = fp
+			fresh = append(fresh, r)
+		}
+	}
+	if oldFile {
+		known[pluginsNoted], added = true, true
+	}
 	fresh, rerr := app.WithReviews(fresh, h.Reviews)
 	var bad []string
+	skills, plugins := 0, 0
 	for _, r := range fresh {
 		if serious(r) {
 			bad = append(bad, label(r))
+			if r.Kind == audit.KindPlugin {
+				plugins++
+			} else {
+				skills++
+			}
+		} else if r.Kind == audit.KindPlugin {
+			if fp := hashes[r.ID]; fp != "" {
+				known[fp], added = true, true
+			}
 		} else if r.Fingerprint != "" {
 			known[r.Fingerprint], added = true, true
 		}
@@ -116,13 +147,13 @@ func (h Hook) start(ev event) (*output, error) {
 	}
 	switch {
 	case first:
-		return &output{Message: fmt.Sprintf("skillk9 is now watching your installed skills (%d). It checks new and changed ones before they're used. It hasn't judged the ones you already have: run skillk9 web for that.", len(known))}, nil
+		return &output{Message: fmt.Sprintf("skillk9 is now watching your installed skills (%d) and plugins. It checks new and changed ones before they're used. It hasn't judged the ones you already have: run skillk9 web for that.", countSkills(known))}, nil
 	case len(bad) > 0:
 		n, more := len(bad), ""
 		if n > 5 {
 			bad, more = bad[:5], fmt.Sprintf(" and %d more", n-5)
 		}
-		return &output{Message: fmt.Sprintf("skillk9: %d new or changed skill%s to read before use: %s%s. Run skillk9 web.", n, map[bool]string{true: "", false: "s"}[n == 1], strings.Join(bad, ", "), more)}, nil
+		return &output{Message: fmt.Sprintf("skillk9: %d new or changed %s to read before use: %s%s. Run skillk9 web.", n, noun(skills, plugins), strings.Join(bad, ", "), more)}, nil
 	case rerr != nil:
 		return nil, rerr
 	}
@@ -159,6 +190,35 @@ func (h Hook) use(ev event, name string) (*output, error) {
 	return nil, nil
 }
 
+// pluginsNoted marks a known-skills file that covers plugins too.
+const pluginsNoted = "plugins noted"
+
+func countSkills(known map[string]bool) int {
+	n := 0
+	for k := range known {
+		if k != pluginsNoted && !strings.HasPrefix(k, "plugin:") {
+			n++
+		}
+	}
+	return n
+}
+
+func noun(skills, plugins int) string {
+	s := func(n int, w string) string {
+		if n == 1 {
+			return w
+		}
+		return w + "s"
+	}
+	switch {
+	case plugins == 0:
+		return s(skills, "skill")
+	case skills == 0:
+		return s(plugins, "plugin")
+	}
+	return "skills and plugins"
+}
+
 func serious(r *audit.Report) bool {
 	return audit.LevelRank(audit.UnreviewedLevel(r)) >= audit.LevelRank("high")
 }
@@ -177,6 +237,9 @@ func label(r *audit.Report) string {
 	n := []rune(audit.Visible(strings.Join(strings.Fields(r.Name), " ")))
 	if len(n) > 64 {
 		n = append(n[:63], '…')
+	}
+	if r.Kind == audit.KindPlugin {
+		return fmt.Sprintf("the plugin %q (%s)", string(n), strings.ToUpper(audit.UnreviewedLevel(r)))
 	}
 	return fmt.Sprintf("%q (%s)", string(n), strings.ToUpper(audit.UnreviewedLevel(r)))
 }

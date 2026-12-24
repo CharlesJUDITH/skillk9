@@ -90,15 +90,17 @@ func (f *Finding) addLine(n int) {
 type FileEntry struct {
 	Path       string `json:"path"`
 	Size       int64  `json:"size"`
-	Kind       string `json:"kind"` // markdown | script | binary | text | archive | symlink | other
+	Kind       string `json:"kind"` // markdown | script | binary | text | archive | symlink | other | rest
 	Executable bool   `json:"executable"`
 	SHA256     string `json:"sha256"`
 	LinkTarget string `json:"link_target"`
 }
 
-// Report is the audit of one skill.
+// Report is the audit of one skill, or of a plugin apart from its skills.
 type Report struct {
 	ID          string            `json:"id"`
+	Kind        string            `json:"kind,omitempty"`       // "plugin", or empty for a skill
+	Components  []Component       `json:"components,omitempty"` // what a plugin adds to Claude Code
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Root        string            `json:"root"`
@@ -170,6 +172,9 @@ func Fingerprint(r *Report) (string, error) {
 	}
 	sort.Strings(paths)
 	sum := sha256.New()
+	if r.Kind != "" {
+		fmt.Fprintf(sum, "%s\n", r.Kind) // a review of a plugin never covers a skill
+	}
 	for _, p := range paths {
 		fmt.Fprintf(sum, "%q %q\n", p, hashes[p])
 	}
@@ -246,6 +251,7 @@ func SortReports(rs []*Report) {
 // Summary counts skills per level.
 type Summary struct {
 	Skills   int            `json:"skills"`
+	Plugins  int            `json:"plugins"`
 	Levels   map[string]int `json:"levels"`
 	Findings int            `json:"findings"`
 	Look     int            `json:"look"` // skills that need a look
@@ -253,11 +259,16 @@ type Summary struct {
 
 // Summarize builds a Summary.
 func Summarize(rs []*Report) Summary {
-	s := Summary{Skills: len(rs), Levels: map[string]int{}}
+	s := Summary{Levels: map[string]int{}}
 	for _, l := range Levels {
 		s.Levels[l] = 0
 	}
 	for _, r := range rs {
+		if r.Kind == KindPlugin {
+			s.Plugins++
+		} else {
+			s.Skills++
+		}
 		s.Levels[r.Level]++
 		s.Findings += len(r.Findings)
 		if NeedsLook(r) {
