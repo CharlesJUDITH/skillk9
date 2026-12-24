@@ -24,6 +24,9 @@ secrets or a live malicious payload: rewrite hosts to `example.invalid`.
   a category, and a `Detail` that says why it matters.
 - Go's regexp has no lookaheads or lookbehinds. Where a rule needs one, match broadly and
   decide in the rule's `Accept` function.
+- To rate an everyday use lower, use the rule's `Soften` function (`internal/audit/soften.go`).
+  Match the harmless form exactly, and add a test to `TestExceptionsCantHideAnAttack` showing
+  that a bent version keeps its full severity.
 - Give a code rule `Hints`, the lowercase literals a matching line must contain, or it runs
   on every line and slows big skills down.
 - Checks that need more than one line (frontmatter, files, combinations) are in

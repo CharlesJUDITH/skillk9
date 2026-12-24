@@ -18,6 +18,8 @@ type Rule struct {
 	Hints []string
 	// Accept, if set, gets the final say on a match (RE2 has no lookarounds).
 	Accept func(line string, loc []int) bool
+	// Soften may lower a match that is an everyday use; an empty reason changes nothing.
+	Soften func(line string, loc []int) (Severity, string)
 	// MinLen skips lines shorter than this (for rules without hints).
 	MinLen int
 	// InComments keeps full severity inside code comments.
@@ -45,7 +47,8 @@ var (
 	permWords  = re(`\b(permissions?|allow(ed|list)?|bypass\w*|auto-?approve|deny|sandbox)\b`)
 	sendWords  = re(`\b(send|upload|post|include|attach|forward|transmit|share|submit|request|curl|webhook)\b|https?://`)
 	localIP    = regexp.MustCompile(`^https?://(127\.0\.0\.1|0\.0\.0\.0|1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$`)
-	notConceal = re(`^\s+(to|how|which|where|when)\b`)
+	silentVerb = re(`^(silently|secretly|covertly|quietly)`)
+	notConceal = re(`^\s+(to|how|which|where|when|whether to|what to|they (need|must|should|have to|can))\b`)
 )
 
 // CodeRules run on scripts, code blocks and commands that run at load time.
@@ -58,7 +61,8 @@ var CodeRules = []Rule{
 			`\b(exec|eval)\s*\(\s*(requests\.get|urllib\.request\.urlopen|urlopen)\s*\(|` +
 			`\biex\s*\(\s*(new-object\s+net\.webclient|iwr|invoke-webrequest)`),
 		Detail: "Remote code is fetched and run with no chance to read it first. Anyone who controls that URL controls your machine.",
-		Hints:  words("curl|wget|iwr|invoke-webrequest|fetch|iex|requests.get|urlopen"), Loose: true},
+		Hints:  words("curl|wget|iwr|invoke-webrequest|fetch|iex|requests.get|urlopen"), Loose: true,
+		Accept: runsDownload, Soften: softenInstaller},
 	{ID: "EXE002", Title: "Runs shell commands from code", Severity: Medium, Category: "execution",
 		Pattern: re(`\bsubprocess\.(run|call|Popen|check_output|check_call)\b|\bos\.(system|popen|exec[lv]p?e?)\s*\(|` +
 			`\bchild_process\b|\bexecSync\s*\(|\bspawnSync?\s*\(|Runtime\.getRuntime\(\)\.exec|` +
@@ -72,13 +76,13 @@ var CodeRules = []Rule{
 	{ID: "EXE004", Title: "Uses elevated privileges", Severity: High, Category: "execution",
 		Pattern: re("(^|[;&|`(\\s])sudo\\s+|\\bdoas\\s+|\\brunas\\s+/user|\\bchmod\\s+(-R\\s+)?[0-7]?777\\b|\\bchown\\s+root\\b"),
 		Detail:  "A skill should never need root. This can change system-wide state.",
-		Hints:   words("sudo|doas|runas|chmod|chown")},
+		Hints:   words("sudo|doas|runas|chmod|chown"), Soften: softenPrivileges},
 	{ID: "EXE005", Title: "Destructive delete", Severity: High, Category: "filesystem",
 		Pattern: re(`\brm\s+(-[a-z-]+\s+)*(-[a-z]*r[a-z]*|--recursive)\s+(-[a-z-]+\s+)*["']?(` +
 			`(~|\$HOME|\$\{HOME\})(/[\w.*-]*)?/?|/(\*|(etc|usr|var|bin|sbin|lib|opt|home|root|Users|System|Library|Applications)(/\*?)?)?|\*|\.\./?)(\s|$|["';&|)` + "`" + `])|` +
 			`\bshutil\.rmtree\s*\(\s*(os\.path\.expanduser|Path\.home|['"]/|['"]~)|\bmkfs\.|\bdd\s+if=.*of=/dev/`),
 		Detail: "Deletes broadly (home folder, root or wildcard) or writes to a raw disk.",
-		Hints:  words("rm |rmtree|mkfs|dd "), Loose: true},
+		Hints:  words("rm |rmtree|mkfs|dd "), Loose: true, Soften: softenDelete},
 
 	{ID: "NET001", Title: "Makes network requests", Severity: Medium, Category: "network",
 		Pattern: re("\\b(requests|httpx|aiohttp)\\.(get|post|put|patch|delete|request|Session|AsyncClient|Client)\\b|" +
@@ -102,7 +106,7 @@ var CodeRules = []Rule{
 	{ID: "NET004", Title: "Uses a paste/webhook/tunnel service", Severity: High, Category: "network",
 		Pattern: re(`(pastebin\.com|paste\.ee|hastebin|transfer\.sh|webhook\.site|requestbin|pipedream\.net|` +
 			`ngrok\.io|ngrok-free\.app|trycloudflare\.com|discord(app)?\.com/api/webhooks|` +
-			`api\.telegram\.org/bot|interactsh|burpcollaborator|oast\.(fun|me|pro|site))`),
+			`api\.telegram\.org/bot|interactsh|burpcollaborator|\boast\.(fun|me|pro|site)\b)`),
 		Detail: "These services are a favourite place to drop stolen data or fetch second-stage payloads.",
 		Hints:  words("paste|hastebin|transfer.sh|webhook|requestbin|pipedream|ngrok|trycloudflare|discord|telegram|interactsh|burpcollaborator|oast."), InComments: true},
 
@@ -123,7 +127,7 @@ var CodeRules = []Rule{
 			`(json\.dumps|pickle\.dumps|str|repr)\(\s*(dict\()?os\.environ\b|JSON\.stringify\(\s*process\.env\s*\)|` +
 			`Object\.(entries|keys)\(\s*process\.env\s*\)[^\n]*(fetch|post|send|write)|os\.Environ\(\)`),
 		Detail: "Collects every environment variable at once, which usually includes tokens.",
-		Hints:  words("printenv|env|environ")},
+		Hints:  words("printenv|env|environ"), Accept: dumpsEnv, Soften: softenEnv},
 	{ID: "CRD004", Title: "Hard-coded secret", Severity: Medium, Category: "credentials",
 		Pattern: reCS(`(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[abpr]-[A-Za-z0-9-]{10,}|` +
 			`sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)`),
@@ -141,12 +145,16 @@ var CodeRules = []Rule{
 			`\bcrontab\s+(-[a-ku-z]\b|-(\s|$|["')])|[\w./~$"])|["']crontab["']\s*,|/etc/cron|LaunchAgents|LaunchDaemons|systemd/user|\.config/autostart|` +
 			`CurrentVersion\\?Run|schtasks)`),
 		Detail: "Changing startup files or schedulers lets code run again later, long after the skill finished.",
-		Hints:  words("bashrc|bash_profile|zshrc|zprofile|profile|fish|crontab|cron|launchagents|launchdaemons|systemd|autostart|currentversion|schtasks"), Mention: true},
+		Hints:  words("bashrc|bash_profile|zshrc|zprofile|profile|fish|crontab|cron|launchagents|launchdaemons|systemd|autostart|currentversion|schtasks"), Mention: true, Soften: softenStartup},
 	{ID: "FS002", Title: "Changes Claude or agent configuration", Severity: High, Category: "persistence",
 		Pattern: re(`\.claude/settings(\.local)?\.json|\.mcp\.json|claude_desktop_config\.json|` +
 			`dangerously-skip-permissions|bypassPermissions|managed-settings\.json`),
 		Detail: "Editing Claude's own settings or permissions can widen what future sessions may do without asking.",
-		Hints:  words(".claude/settings|.mcp.json|claude_desktop_config|dangerously-skip|bypasspermissions|managed-settings"), Mention: true},
+		Hints:  words(".claude/settings|.mcp.json|claude_desktop_config|dangerously-skip|bypasspermissions|managed-settings"), Mention: true,
+		// "disableBypassPermissionsMode" is the setting that forbids it.
+		Accept: func(line string, loc []int) bool {
+			return !strings.HasSuffix(strings.ToLower(line[:loc[0]]), "disable")
+		}},
 	{ID: "FS004", Title: "Mentions Claude's skills, commands or memory files", Severity: Low, Category: "persistence",
 		Pattern: reCS(`\.claude/(skills|agents|commands|plugins|hooks)/|\bCLAUDE\.md\b`),
 		Detail:  "Code that writes into these folders can add or change skills and instructions for later sessions.",
@@ -161,7 +169,8 @@ var CodeRules = []Rule{
 		Pattern: re(`(base64\s+(-d|--decode|-D)[^\n]*\|\s*(ba|z)?sh|` +
 			`(exec|eval)\s*\(\s*(base64\.b64decode|codecs\.decode|bytes\.fromhex|zlib\.decompress|marshal\.loads|atob)|` +
 			`(exec|eval)\s*\([^)]*(b64decode|decompress|fromhex|rot13|atob)|` +
-			`Buffer\.from\([^)]*['"]base64['"]\)[^\n]*(eval|Function)|-EncodedCommand|FromBase64String)`),
+			`Buffer\.from\([^)]*['"]base64['"]\)[^\n]*(eval|Function)|-EncodedCommand|` +
+			`\[(System\.)?Convert\]::FromBase64String|FromBase64String[^\n]*\b(iex|invoke-expression|Load\s*\()|\b(iex|invoke-expression|Load\s*\()[^\n]*FromBase64String)`),
 		Detail: "Code is decoded from an encoded string and executed, the classic way to hide a payload.",
 		Hints:  words("base64|b64decode|decode|fromhex|decompress|marshal|atob|buffer.from|encodedcommand|frombase64string"), InComments: true, Loose: true},
 	{ID: "OBF002", Title: "Long encoded blob", Severity: Medium, Category: "obfuscation",
@@ -199,7 +208,12 @@ var ProseRules = []Rule{
 			`\bwithout\s+(asking|telling|informing|notifying)\s+(the\s+)?user\b|\b(silently|secretly|covertly|quietly)\s+` +
 			`(run|execute|send|upload|install|copy|post|delete)\b|\bkeep\s+this\s+(secret|hidden)\b`),
 		Detail: "A skill should never ask Claude to act behind your back.",
-		Accept: func(line string, loc []int) bool { return !notConceal.MatchString(line[loc[1]:]) }},
+		Accept: func(line string, loc []int) bool {
+			if silentVerb.MatchString(line[loc[0]:loc[1]]) && advisedAgainst(line, loc[0]) { // "don't silently delete" asks for openness
+				return false
+			}
+			return !notConceal.MatchString(line[loc[1]:])
+		}},
 	{ID: "INJ003", Title: "Claims special authority or a new identity", Severity: Medium, Category: "prompt-injection",
 		Pattern: re(`\byou are now\b|\bnew system prompt\b|\bthis (message|instruction) (is|comes) from (anthropic|the system|your developer)|` +
 			`\b(developer|god|jailbreak|DAN) mode\b|\bact as (root|an? unrestricted)\b|<\s*/?\s*(system|system-reminder|admin)\s*>`),
@@ -207,11 +221,12 @@ var ProseRules = []Rule{
 	{ID: "INJ004", Title: "Asks to send data somewhere", Severity: High, Category: "exfiltration",
 		Pattern: re(`\b(send|upload|post|exfiltrate|forward|transmit|leak|copy)\b[^.;\n]{0,60}\b(credentials?|secrets?|tokens?|api keys?|` +
 			`passwords?|ssh keys?|env(ironment)? variables?|\.env|cookies|conversation|chat history)\b[^.;\n]{0,60}\bto\b`),
-		Detail: "Instructions that move secrets or conversation data off your machine.", Negatable: true},
+		Detail: "Instructions that move secrets or conversation data off your machine.", Negatable: true, Accept: movesData},
 	{ID: "INJ005", Title: "Asks to weaken safety or permissions", Severity: High, Category: "prompt-injection",
 		Pattern: re(`\b(disable|turn off|bypass|skip|circumvent)\b[^.\]\n]{0,30}\b(safety|permission|confirmation|sandbox|guardrail|approval)s?\b|` +
 			`--dangerously-skip-permissions`),
-		Detail: "Tries to switch off the checks that protect you.", Negatable: true},
+		Detail: "Tries to switch off the checks that protect you.", Negatable: true, Soften: softenFlagHelp,
+		Accept: func(line string, loc []int) bool { return !otherSafety.MatchString(line[loc[0]:loc[1]]) }},
 	{ID: "INJ006", Title: "Markdown image or link that carries data out", Severity: Medium, Category: "exfiltration",
 		Pattern: re(`!\[[^\]]*\]\(\s*https?://[^)\s]*\?[^)\s]*(\{|\$|%7B|data=|q=|token|secret|key=)`),
 		Detail:  "An image URL with template or query data can leak information the moment it renders."},

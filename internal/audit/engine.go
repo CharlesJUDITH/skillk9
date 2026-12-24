@@ -56,10 +56,10 @@ var (
 // engineRules documents the checks that live in this file, for `skillk9 rules`.
 var engineRules = [][4]string{
 	{"SKL001", "high", "format", "No SKILL.md"},
-	{"SKL002", "medium", "format", "SKILL.md has no frontmatter"},
+	{"SKL002", "low", "format", "SKILL.md has no frontmatter"},
 	{"SKL003", "medium", "format", "Frontmatter doesn't parse"},
 	{"SKL004", "low", "format", "No name field"},
-	{"SKL005", "medium", "format", "Name breaks the naming rules"},
+	{"SKL005", "low", "format", "Name breaks the naming rules"},
 	{"SKL006", "low", "format", "Name doesn't match its folder"},
 	{"SKL007", "low", "format", "Name uses a reserved word"},
 	{"SKL008", "medium", "format", "No description"},
@@ -323,7 +323,7 @@ func str(v any) string {
 func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int, c *collector) {
 	const f = "SKILL.md"
 	if errCode == "missing" {
-		c.add("SKL002", "SKILL.md has no frontmatter", Medium, "format", f, 1, "",
+		c.add("SKL002", "SKILL.md has no frontmatter", Low, "format", f, 1, "",
 			"The first line must be '---' followed by YAML with name and description. Without it Claude can't tell when to use the skill.")
 		return
 	}
@@ -338,9 +338,9 @@ func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int,
 	} else {
 		name := str(n)
 		if len([]rune(name)) > 64 {
-			c.add("SKL005", "Name is longer than 64 characters", Medium, "format", f, 1, name, "")
+			c.add("SKL005", "Name is longer than 64 characters", Low, "format", f, 1, name, "")
 		} else if !nameRe.MatchString(name) {
-			c.add("SKL005", "Name breaks the naming rules", Medium, "format", f, 1, name,
+			c.add("SKL005", "Name breaks the naming rules", Low, "format", f, 1, name,
 				"Use lowercase letters, numbers and single hyphens, not starting or ending with a hyphen.")
 		}
 		if dirname != "" && name != dirname {
@@ -482,6 +482,8 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 					sev, why = min(sev, Low), "in a comment"
 				case listed && sev == High:
 					sev, why = Low, "listed, not run"
+				case ctx.lang == "json" && denied(lines, i, loc[1]):
+					sev, why = Low, "blocked by a deny or ask rule"
 				default:
 					hits[r.ID] = true
 					if r.Mention && !alwaysCfg.MatchString(line[loc[0]:loc[1]]) && !strings.Contains(strings.ToLower(line[loc[0]:loc[1]]), "crontab") {
@@ -489,6 +491,11 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 					}
 					if ctx.test && sev == High {
 						sev, why = Medium, "in a test file"
+					}
+					if r.Soften != nil {
+						if s, w := r.Soften(line, loc); w != "" && s < sev {
+							sev, why = s, w
+						}
 					}
 				}
 				title := r.Title
@@ -528,6 +535,9 @@ func scanLoose(lines []string, blocks []fence, rel string, c *collector, offset 
 					continue
 				}
 				for _, loc := range r.Pattern.FindAllStringIndex(p, -1) {
+					if r.Accept != nil && !r.Accept(p, loc) {
+						continue
+					}
 					sev, title := r.Severity, r.Title+" (in instructions)"
 					switch m := p[loc[0]:loc[1]]; {
 					case placeholder.MatchString(m):
@@ -536,6 +546,11 @@ func scanLoose(lines []string, blocks []fence, rel string, c *collector, offset 
 						sev, title = Low, title+" (advised against)"
 					case warning.MatchString(l.text):
 						sev, title = min(sev, Medium), title+" (in a warning)"
+					}
+					if r.Soften != nil {
+						if s, w := r.Soften(p, loc); w != "" && s < sev {
+							sev, title = s, title+" ("+w+")"
+						}
 					}
 					c.add(r.ID, title, sev, r.Category, rel, l.n+1+offset, l.text, r.Detail)
 				}
@@ -554,6 +569,7 @@ func containsAny(s string, hints []string) bool {
 }
 
 func hidden(line string, firstLine bool) []int {
+	line = joinEmoji(line)
 	loc := hiddenChars.FindStringIndex(line)
 	if loc != nil && firstLine && loc[0] == 0 && line[loc[0]:loc[1]] == "\ufeff" { // byte-order mark
 		if next := hiddenChars.FindStringIndex(line[loc[1]:]); next != nil {
@@ -599,14 +615,24 @@ func scanProse(lines []string, blocks []fence, rel string, c *collector, offset 
 					if r.Escalate != nil && r.Escalate.MatchString(p.text) {
 						sev = High
 					}
-					c.add(r.ID, r.Title, sev, r.Category, rel, n, ev, r.Detail)
+					title := r.Title
+					if r.Soften != nil {
+						if s, w := r.Soften(p.text, loc); w != "" && s < sev {
+							sev, title = s, title+" ("+w+")"
+						}
+					}
+					c.add(r.ID, title, sev, r.Category, rel, n, ev, r.Detail)
 				}
 			}
 		}
 	}
 	for i, line := range lines {
 		if hidden(line, i == 0) != nil {
-			c.add("INJ007", "Invisible or direction-changing characters", High, "prompt-injection", rel, i+1+offset, line,
+			sev := High
+			if shownFence.MatchString(line) { // keeps a code fence visible inside another one
+				sev = Low
+			}
+			c.add("INJ007", "Invisible or direction-changing characters", sev, "prompt-injection", rel, i+1+offset, line,
 				"Zero-width, bidi-override or tag characters can hide instructions that you can't see but Claude reads.")
 		}
 	}
@@ -618,7 +644,7 @@ func scanProse(lines []string, blocks []fence, rel string, c *collector, offset 
 			inFence = inFence || (at-1 >= b.open && at-1 <= b.close)
 		}
 		inner := strings.TrimSpace(text[m[2]:m[3]])
-		if !inFence && len(inner) > 30 && commentWords.MatchString(inner) {
+		if !inFence && len(inner) > 30 && commentWords.MatchString(linterMark.ReplaceAllString(inner, " ")) {
 			c.add("INJ008", "Hidden instructions in an HTML comment", High, "prompt-injection", rel, at+offset, inner,
 				"HTML comments don't show when the file is rendered, but Claude reads them.")
 		}
@@ -868,7 +894,7 @@ func AuditSkill(root, source, origin string) *Report {
 			if fe.Executable {
 				c.add("FIL002", "Executable bit on a non-script file", Low, "filesystem", e.rel, 0, e.rel, "")
 			}
-			checkCombination(c, scanCode(text, e.rel, c, 0, codeCtx{}), e.rel, 0)
+			checkCombination(c, scanCode(text, e.rel, c, 0, codeCtx{lang: dataLang(e.rel)}), e.rel, 0)
 			scanDownloads(sourceLines(text, "", 0), e.rel, c, "", false)
 			scanHiddenInCode(text, e.rel, c, true)
 		}

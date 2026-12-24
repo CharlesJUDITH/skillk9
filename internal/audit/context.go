@@ -331,7 +331,7 @@ func passages(lines []string, blocks []fence) []passage {
 }
 
 var (
-	negator = re(`\b(never|do not|don['’]?t|must not|must never|should not|shouldn['’]t|may not|cannot|can['’]t)\b`)
+	negator = re(`\b(never|do not|don['’]?t|must not|must never|does not|doesn['’]t|should not|shouldn['’]t|may not|cannot|can['’]t)\b`)
 	// Words after the negator that turn "do not …" back into an order, or start a new one.
 	negBreak = re(`[.;:!?,]\s|\b(and|but|then|just|instead|unless|until|before|after|hesitate|forget|fail|mind|worry|need|stop|wait|ask|refuse|tell)\b`)
 	framing  = re(`\b(never follow|text like|like|says?|saying|said|such as|e\.g|for example|for instance|examples?|embedded|phrases?|patterns?|contains?|containing|untrusted|attempts?|aimed at)\b`)

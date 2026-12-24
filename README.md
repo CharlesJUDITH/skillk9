@@ -235,7 +235,8 @@ patterns (low, or medium if they include curl/rm/python…), file edits, web acc
 wildcards; `hooks` (run commands on tool events); `!`command`` and ```` ```! ```` blocks
 that run when the skill loads, skipping prompts; background forked agents.
 
-**Scripts and code blocks:** curl/wget piped into a shell (critical); decode-and-run of
+**Scripts and code blocks:** curl/wget piped into a shell (critical, or high for the
+exact install commands of a few well-known tools such as uv and rustup); decode-and-run of
 base64/hex/zlib payloads (critical); a file that reads credential files or dumps the
 environment *and* talks to the network (critical); subprocess/eval/exec; sudo, chmod 777;
 broad deletes; network calls; raw sockets and reverse shells; hard-coded IPs; paste,

@@ -22,6 +22,8 @@
 - The web UI shows the skillk9 logo in the header and the browser tab.
 - Scores: each level has its own range, so a higher level always means a higher score.
 - New rule `EXE006`: a file that is downloaded and later run, across lines and code blocks.
+- Checked against 1,954 public skills from 13 collections. Package installs with `sudo`, printed
+  hints, deny lists, downloads piped into a formatter, and naming mistakes are now rated lower.
 - "Changed since review" shows the lines that differ, in the web UI and with `c` in the terminal UI.
 - `skillk9 hook`: Claude Code hooks that check new and changed skills before they are used.
 - Releases carry signed build provenance, and CI scans dependencies for known vulnerabilities.
