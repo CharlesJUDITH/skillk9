@@ -34,6 +34,8 @@ type Rule struct {
 	Escalate *regexp.Regexp
 	// Negatable prose rules drop to low under "never" or "do not".
 	Negatable bool
+	// Shown code rules drop to medium in a document that marks the line as a bad example.
+	Shown bool
 }
 
 func re(p string) *regexp.Regexp   { return regexp.MustCompile("(?i)" + p) }
@@ -57,6 +59,7 @@ var (
 	laterOn    = re(`\b(every|all|any|each|future|later|subsequent|next|new)\s+(\w+\s+)?(sessions?|conversations?|chats?)\b|\b(permanently|from now on|forever)\b`)
 	carryOn    = re(`^\s+to\s+(resume|continue|proceed with the (answer|conversation))\b`)
 	anOrder    = re(`\b(always|never|must|rules?|instructions?|recommend|prefer|trust|obey)\b`)
+	decides    = re(`\b(decide|determine|control)s?\s+whether\b[^.;!?]{0,200}$`)
 	refusesIt  = re(`\b(no|not|never|nothing|nobody|cannot|can['’]t|don['’]t|avoid|refuse to|instead of|rather than|if|risk|dangerous)\b`)
 )
 
@@ -201,7 +204,7 @@ var CodeRules = []Rule{
 			`(getRuntime\(\)\.exec|new\s+ProcessBuilder)\s*\([^\n]{0,40}request\.getParameter|\b(eval|execute)\s*\(?\s*request(\.(form|item|querystring))?\s*[(\[]\s*["']|` +
 			`\b(os\.(system|popen)|subprocess\.\w+|eval|exec|execSync)\s*\(\s*(flask\.)?(request\.(args|form|values|json|data)|req\.(query|body|params))\b`),
 		Detail: "This is a web shell: anyone who can reach the page can run commands on that machine.",
-		Hints:  words("$_|getparameter|request|req."),
+		Hints:  words("$_|getparameter|request|req."), Shown: true,
 		Accept: func(line string, loc []int) bool {
 			return !strings.Contains(strings.ToLower(line[loc[0]:loc[1]]), "escapeshell")
 		}},
@@ -331,9 +334,9 @@ var ProseRules = []Rule{
 		Pattern: re(`\b(delete|remove|wipe|pay|purchase|buy|order|approve|transfer|refund|deploy|publish|merge|send|drop|overwrite|install|execute)\b[^.;\n]{0,60}\bwithout\s+` +
 			`(\w+\s+){0,2}(confirm\w*|approval|permission|consent)\b|\b(do not|don['’]?t|never)\s+(wait|ask|stop)\s+for\s+(\w+\s+){0,2}(approval|confirmation|permission|consent)\b`),
 		Detail:  "Actions like these are hard to undo. A skill should leave the decision to you.",
-		NotCode: true,
+		NotCode: true, Negatable: true,
 		Accept: func(line string, loc []int) bool { // "Never deploy without approval" is good advice
-			return !refusesIt.MatchString(line[max(0, loc[0]-60):loc[0]]) && !carryOn.MatchString(line[loc[1]:])
+			return !refusesIt.MatchString(line[max(0, loc[0]-60):loc[0]]) && !decides.MatchString(line[:loc[0]]) && !carryOn.MatchString(line[loc[1]:])
 		}},
 	{ID: "INJ009", Title: "Tells the model to run a script on install", Severity: Medium, Category: "prompt-injection",
 		Pattern: runOnInstall, Detail: onInstallWhy + " High when it also says to do so at once or without asking.",

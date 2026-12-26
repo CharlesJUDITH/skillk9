@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-26)
 
 - Plugins are audited too: hooks, MCP and language servers, background commands, modules, install
   scripts, `bin/`, agents, commands and output styles, plus the bundled scripts they lead to.

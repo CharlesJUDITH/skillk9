@@ -82,7 +82,7 @@ func softenKeyFile(line string, loc []int) (Severity, string) {
 
 var (
 	webAddress  = re(`https?://([^/?#\s"'` + "`" + `:]+)[^\s"'` + "`" + `]*$`)
-	usualSource = regexp.MustCompile(`^(registry\.(npmjs\.org|yarnpkg\.com)|(test\.|upload\.|files\.)?(pypi|pythonhosted)\.org|npm\.pkg\.github\.com|download\.pytorch\.org|pypi\.(nvidia\.com|python\.org)|npm\.jsr\.io|storage\.googleapis\.com|` +
+	usualSource = regexp.MustCompile(`^(registry\.(npmjs\.org|yarnpkg\.com)|([\w-]+\.)*(pypi|pythonhosted)\.org|npm\.pkg\.github\.com|download\.pytorch\.org|pypi\.(nvidia\.com|python\.org)|npm\.jsr\.io|storage\.googleapis\.com|` +
 		`localhost|127\.0\.0\.1|(\w+\.)*(example|invalid|test)\.(com|org|net)|[<{$].*)$`)
 	codeHost = regexp.MustCompile(`^((www\.|codeload\.|raw\.)?(github|githubusercontent|gitlab|bitbucket)\.(com|org)|codeberg\.org|huggingface\.co|pkg\.pr\.new)$`)
 )

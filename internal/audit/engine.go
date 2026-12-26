@@ -535,6 +535,10 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 					sev, why = Low, "listed, not run"
 				case ctx.lang == "json" && denied(lines, i, loc[1]):
 					sev, why = Low, "blocked by a deny or ask rule"
+				case r.ID == "MAL002" && ctx.markdown && (ctx.lang == "yara" || ctx.lang == "yar"): // a rule that finds miners names them
+					sev, why = min(sev, Low), "in a detection rule"
+				case r.Shown && ctx.markdown && shownAsBad(lines, i, ctx.lang):
+					sev, why = min(sev, Medium), "shown as a bad example"
 				default:
 					found := true
 					if r.Mention && !alwaysCfg.MatchString(line[loc[0]:loc[1]]) && !strings.Contains(strings.ToLower(line[loc[0]:loc[1]]), "crontab") {
