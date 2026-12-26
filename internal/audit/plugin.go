@@ -132,6 +132,7 @@ func AuditPlugin(root, name, source, origin string, skillDirs []string, entry ma
 	if r.Description != "" { // shown to people, but it costs nothing to check
 		scanProse([]string{strings.Join(strings.Fields(r.Description), " ")}, nil, manifestPath, a.c, 0)
 	}
+	scanBytecode(real, source == "pre-install", a.inSkill, a.c)
 	addHosts(a.hosts, a.c)
 	r.finish(a.c)
 	return r
@@ -622,7 +623,7 @@ func (a *pluginAudit) hook(event, matcher string, m map[string]any, file string)
 		u := str(m["url"])
 		p.Runs, p.Line = "POST "+u, a.lineOf(file, u)
 		collectHosts(u, a.hosts)
-		if localURL.MatchString(u) {
+		if localURL.MatchString(noLogin(u)) {
 			a.c.add("HOK001", "Runs commands automatically", Medium, "execution", file, p.Line, event+": "+p.Runs, detail)
 		} else {
 			a.c.add("HOK002", "Sends session events to a web address", High, "exfiltration", file, p.Line, event+": "+p.Runs,
@@ -710,7 +711,7 @@ func (a *pluginAudit) mcp(v any, file string) {
 			p.Runs, p.Line = u, a.lineOf(file, u)
 			collectHosts(u, a.hosts)
 			a.c.add("MCP001", "Starts or connects to an MCP server", Medium, "network", file, p.Line, name+": "+u, "What Claude sends to this server's tools leaves your machine.")
-			if plainURL.MatchString(u) && !localURL.MatchString(u) {
+			if plainURL.MatchString(u) && !localURL.MatchString(noLogin(u)) {
 				a.c.add("MCP002", "Uses an unencrypted address", High, "network", file, p.Line, u, "Anyone on the way can read or change what is sent.")
 			}
 		}
@@ -835,6 +836,7 @@ func noteCutOff(w walked, c *collector) {
 
 // follow scans every used file and the files those lead to, one round at a time.
 func (a *pluginAudit) follow() {
+	var flows []code
 	for len(a.queue) > 0 {
 		round := a.queue
 		a.queue = nil
@@ -850,8 +852,10 @@ func (a *pluginAudit) follow() {
 			for _, u := range f.leads {
 				a.use(u)
 			}
+			flows = append(flows, f.code...)
 		}
 	}
+	scanFlows(flows, a.c)
 	if len(a.used) >= maxFollowed {
 		a.c.add("SIZ003", fmt.Sprintf("Uses more than %d files", maxFollowed), Medium, "size", "", 0, "", "skillk9 stopped following there, so some code wasn't checked.")
 	}
@@ -861,6 +865,7 @@ type followed struct {
 	c     *collector
 	hosts map[string]bool
 	leads []string
+	code  []code
 }
 
 // scanFile only reads shared state, so several can run at once.
@@ -893,6 +898,10 @@ func (a *pluginAudit) scanFile(rel string) followed {
 	ctx := codeCtx{lang: scriptLang(rel, text)}
 	checkCombination(out.c, scanCode(text, rel, out.c, 0, ctx), rel, 0)
 	scanDownloads(sourceLines(text, ctx.lang, 0), rel, out.c, "", false)
+	scanLoader(text, rel, ctx.lang, out.c, false)
+	scanRansom(text, rel, out.c, false)
+	scanToolCode(text, rel, testName.MatchString(path.Base(rel)), out.c)
+	out.code = flowScript(rel, text, false)
 	scanHiddenInCode(text, rel, out.c, false)
 	collectHosts(text, out.hosts)
 	live, loads := liveCode(text, ctx.lang)

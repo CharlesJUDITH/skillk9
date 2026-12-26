@@ -174,7 +174,7 @@ func secretInBody(line string) bool {
 }
 
 func ownService(name, line string) bool {
-	hosts := hostRe.FindAllStringSubmatch(line, -1)
+	hosts := hostRe.FindAllStringSubmatch(noLogin(line), -1)
 	if len(hosts) == 0 {
 		return false
 	}

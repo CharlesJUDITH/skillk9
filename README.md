@@ -14,7 +14,8 @@ The name is a nod to k9s, and to a dog that sniffs a skill before you let it in.
 Every check is static. skillk9 never runs, imports or sources anything inside a skill,
 never follows symlinks, and unpacks zips and clones git repos into a private temporary
 folder with hooks, submodules and path tricks disabled. No account, no API key, nothing
-leaves your machine.
+leaves your machine. Two extra checks can use the network or a model, and both are off until
+you ask for them: see [Go deeper](#go-deeper).
 
 Plugins get their own audit: the hooks, MCP servers, background commands, agents and commands they
 add, and the bundled scripts those run. See [Plugins](#plugins).
@@ -69,6 +70,7 @@ skillk9 check gh:owner/repo/skills/name
 skillk9 scan -v               # installed skills as a table, every finding listed
 skillk9 scan --json --fail-on high   # for scripts and hooks
 skillk9 check skills/ --sarif results.sarif   # for GitHub code scanning
+skillk9 check ./new-skill --osv --judge       # also look up packages and ask your own model
 skillk9 review ./new-skill    # you have read it: stay quiet until it changes
 skillk9 locations             # where it looks
 skillk9 rules                 # every check, with severity
@@ -238,6 +240,36 @@ or read it from the base branch. Without `--new-only`, reviews never affect the 
 Skills enabled only in the Claude apps (claude.ai, desktop, Cowork) live in your account,
 not on disk; download one as a `.skill`/`.zip` and run `skillk9 check` on it.
 
+## Go deeper
+
+**Following values** is always on and stays on your machine. skillk9 reads Python, JavaScript,
+TypeScript and shell scripts step by step, across the files of a skill, to see where a value ends
+up: a key file that reaches a web request, or a download that reaches `eval`. Nothing is run. It
+sees through renamed imports, helper functions, classes, joined strings and base64, and the finding
+says where the value was read and where it goes.
+
+**`--osv`** looks up the packages a skill installs on [OSV.dev](https://osv.dev), for known flaws and
+known malicious packages. It reads `requirements.txt`, `package.json`, `pyproject.toml`, inline
+script dependencies, and install commands in scripts and code blocks. It sends package names and versions, nothing else.
+
+**`--judge`** has a language model read each skill, for what no pattern can catch: a cover story, or
+a script that does more than its description says. It works with any server that speaks the OpenAI
+chat format, such as Ollama, LM Studio, llama.cpp, vLLM or oMLX:
+
+```bash
+skillk9 check ./new-skill --judge                                    # Ollama, http://127.0.0.1:11434/v1
+skillk9 check ./new-skill --judge --judge-url http://127.0.0.1:8000/v1 --judge-model NAME
+```
+
+- The model must be on this machine. An address elsewhere is refused unless you add `--judge-remote`,
+  because the skill's text is sent there. A key goes in `SKILLK9_JUDGE_KEY`.
+- A skill can be written to fool the model that reads it. So the model can only add findings, never
+  lower or remove one, and a finding counts only if the words it quotes are really in the skill.
+- One opinion rates medium. High needs two of its three questions to find something, and a model alone never makes a skill critical.
+- Give the model a context of at least 16,384 tokens. If the server cuts a question short, skillk9 says so.
+
+If `--osv` or `--judge` can't finish, the command says so and exits 1. An unfinished check never looks like a pass.
+
 ## What it checks
 
 **Format** (from the Claude Code docs and the Agent Skills spec): SKILL.md exists and
@@ -253,7 +285,8 @@ that run when the skill loads, skipping prompts; background forked agents.
 
 **Scripts and code blocks:** curl/wget piped into a shell (critical, or high for the
 exact install commands of a few well-known tools such as uv and rustup); decode-and-run of
-base64/hex/zlib payloads (critical); a file that reads credential files or dumps the
+base64/hex/zlib payloads (critical), also when a script unpacks its data in one place and runs
+it with Node's `vm` in another; a file that reads credential files or dumps the
 environment *and* talks to the network (critical); subprocess/eval/exec; sudo, chmod 777;
 broad deletes; network calls; raw sockets and reverse shells; hard-coded IPs; paste,
 webhook and tunnel services; credential files (~/.ssh, ~/.aws, kube, docker, keychain,
@@ -262,12 +295,32 @@ writes to shell startup files, crontab, LaunchAgents, systemd; changes to Claude
 settings or permission mode; writes outside the skill; long encoded blobs; char-code
 string building. It also lists every host the code mentions.
 
+**Where values go:** a key file or the whole environment sent over the network (critical); a secret
+variable in a request body to a service it isn't named after (high); downloaded or decoded data that is run
+as code (critical, or medium when it's only part of a command); a risky function whose name is put together
+to hide it, or an address stored encoded (high); secrets printed into the conversation (high).
+
+**Packages:** installs from an address or registry other than the usual ones (high, or low from a code
+host such as GitHub), and names one letter off a well-known package (medium). Packages without a fixed version are listed as a note.
+
 **Instructions (prompt injection):** "ignore previous instructions", asking Claude to act
 without telling you, claims of special authority, asking to send secrets or the
 conversation somewhere, asking to disable safety or permissions, image links that carry
 data out, hidden HTML comments with instructions, zero-width / bidi-override / tag
-characters, pointing Claude at key files, and editing Claude's settings. The skill's
+characters, telling Claude to run a script as soon as the skill is installed (high when it also
+says not to ask) or to follow instructions from a web page (medium), pointing Claude at key files, and editing Claude's settings. The skill's
 description gets the same checks as its body.
+
+It also covers telling Claude never to refuse, to reveal its own instructions, to act without your approval, or to
+plant a rule in its memory; text pushed out of sight by blank space; and letters from another alphabet that look like
+the usual ones.
+
+**What a skill says about itself:** orders hidden in the description of a tool, a parameter or the skill (high, or critical when
+they also send data out); code that uses the network, runs programs or changes files when the skill's `permissions` don't
+list that (high, or medium for files); a `permissions` list that asks for everything, and promises such as "works offline" that
+the code breaks (medium). `allowed-tools` isn't used here, since it pre-approves tools and doesn't limit them.
+
+**Malware:** ransomware and web shells (critical), and crypto miners (high).
 
 **Context:** what surrounds a match can lower its severity, but never hides it. Phrases
 quoted as an example, advice like "never send credentials", code comments, and config files
@@ -281,7 +334,7 @@ leave the plugin (high), code in folders like `.git` (high), and plugin files th
 (medium). The commands and scripts themselves get all the checks above.
 
 **Files:** bundled binaries (ELF, PE, Mach-O, wasm), archives, symlinks that point
-outside the skill, hidden files, executable data files, very large skills.
+outside the skill, compiled Python that can hide code, hidden files, executable data files, very large skills.
 
 ## Development
 
@@ -319,18 +372,19 @@ Other open source scanners check agent skills too, and some go further on analys
 - [Snyk agent-scan](https://github.com/snyk/agent-scan) (Apache 2.0): scans agents, MCP
   servers and skills; needs a Snyk account and sends skill content to Snyk's API.
 
-skillk9 is smaller: no LLM, no account and no network use, with the emphasis on
-browsing and reviewing what's already installed from a fast terminal UI or a local page.
-If you need dataflow analysis or dependency CVEs, use one of the above alongside it.
+skillk9 is smaller: one binary, no account, and no network or model unless you ask, with the
+emphasis on browsing and reviewing what's already installed from a fast terminal UI or a local
+page. The others have more rules and more samples behind them, so use one alongside it when it matters.
 
 ## Limits
 
-Static pattern matching can be fooled by code that's written to evade it, and it flags
-some legitimate code. Treat a clean result as "nothing obvious", and a high result as
-"read these lines before you trust it". It doesn't audit dependencies a script installs at
-run time (a `pip install` or `npm install` inside a script is not followed), or the code of
+Static checks can be fooled by code that's written to evade them, and they flag
+some legitimate code. Following values covers Python, JavaScript, TypeScript and simple shell variables, not other
+languages, and it gives up on very large files. Treat a clean result as "nothing obvious", and a high result as
+"read these lines before you trust it". It doesn't read the code of the packages a script installs
+(`--osv` only looks them up), or the code of
 an MCP server or package that a plugin fetches. In a plugin, a script whose name is put together at
-run time can be missed. It skips `.git` and `__pycache__` folders, so a review doesn't cover them either.
+run time can be missed. It skips `.git` folders, and only checks whether the files in `__pycache__` can hide code, so a review doesn't cover either.
 
 ## License
 

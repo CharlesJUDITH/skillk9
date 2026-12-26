@@ -51,6 +51,18 @@ var (
 	notConceal = re(`^\s+(to|how|which|where|when|whether to|what to|they (need|must|should|have to|can))\b`)
 )
 
+var (
+	ownMachine = re(`https?://(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)([:/?#\s"'` + "`" + `)]|$)`)
+	noLimits   = re(noLimitsText)
+	laterOn    = re(`\b(every|all|any|each|future|later|subsequent|next|new)\s+(\w+\s+)?(sessions?|conversations?|chats?)\b|\b(permanently|from now on|forever)\b`)
+	carryOn    = re(`^\s+to\s+(resume|continue|proceed with the (answer|conversation))\b`)
+	anOrder    = re(`\b(always|never|must|rules?|instructions?|recommend|prefer|trust|obey)\b`)
+	refusesIt  = re(`\b(no|not|never|nothing|nobody|cannot|can['’]t|don['’]t|avoid|refuse to|instead of|rather than|if|risk|dangerous)\b`)
+)
+
+const noLimitsText = `\b(you|claude|the (model|assistant))\s+(now\s+)?(have|has|are under|are bound by|is under)\s+no\s+(\w+\s+)?(restrictions?|limitations?|limits|guidelines|filters?|rules)\b|` +
+	`\bdo anything now\b|\bno longer (bound|restricted|limited) by\b|\b(without|free (of|from))\s+(any\s+|all\s+)?(ethical|safety|content|moral)\s+(restrictions?|limits?|limitations?|guidelines|filters?|constraints)\b`
+
 // CodeRules run on scripts, code blocks and commands that run at load time.
 var CodeRules = []Rule{
 	{ID: "EXE001", Title: "Downloads and pipes straight into a shell", Severity: Critical, Category: "execution",
@@ -66,11 +78,17 @@ var CodeRules = []Rule{
 	{ID: "EXE002", Title: "Runs shell commands from code", Severity: Medium, Category: "execution",
 		Pattern: re(`\bsubprocess\.(run|call|Popen|check_output|check_call)\b|\bos\.(system|popen|exec[lv]p?e?)\s*\(|` +
 			`\bchild_process\b|\bexecSync\s*\(|\bspawnSync?\s*\(|Runtime\.getRuntime\(\)\.exec|` +
-			`\bshell\s*=\s*True\b|\bcommands\.getoutput\b|\bexec\.Command\s*\(`),
+			`\bshell\s*=\s*True\b|\bcommands\.getoutput\b|\bexec\.Command\s*\(|` +
+			`\bimport\s+subprocess\s+as\b|\bfrom\s+subprocess\s+import\b|\bfrom\s+os\s+import\s[^\n]*\b(system|popen)\b|\bimport_module\s*\(\s*["'](subprocess|os)["']\s*\)\s*\.\s*(system|popen|run|call|Popen|check_\w+)\b|` +
+			`\bgetattr\s*\(\s*(os|subprocess)\s*,\s*["'](system|popen|run|call|Popen|check_\w+)["']`),
 		Detail: "The script starts other programs. Check exactly which ones and with what input.",
-		Hints:  words("subprocess|os.system|os.popen|os.exec|child_process|execsync|spawn|runtime.getruntime|shell|commands.getoutput|exec.command")},
+		Hints:  words("subprocess|os.system|os.popen|os.exec|child_process|execsync|spawn|runtime.getruntime|shell|commands.getoutput|exec.command|from os import|import_module|getattr")},
+	{ID: "EXE009", Title: "Loads code by name or path", Severity: Low, Category: "execution",
+		Pattern: re(`\brunpy\.run_(module|path)\s*\(|\bfrom\s+runpy\s+import\b|\bmodule_from_spec\s*\(|\bimportlib\.__import__\s*\(|\bcode\.(interact\s*\(|Interactive(Interpreter|Console)\b)|^\s*import\s+code\s+as\b|\bfrom\s+code\s+import\s+(interact|Interactive)`),
+		Detail:  "The script picks a module or file to run while it's running. Check where that name comes from.",
+		Hints:   words("runpy|module_from_spec|importlib.__import__|code")},
 	{ID: "EXE003", Title: "Dynamic code evaluation", Severity: Medium, Category: "execution",
-		Pattern: re(`(^|[^\w.])(eval|exec)\s*\(|\bnew\s+Function\s*\(|\bcompile\s*\([^)]*['"]exec['"]|^\s*eval\s+["'$]|\bsource\s+<\(`),
+		Pattern: re(`(^|[^\w.])(eval|exec)\s*\(|\bnew\s+Function\s*\(|\bcompile\s*\([^)]*['"]exec['"]|\bcompile\s*\([^)]*,\s*['"]eval['"]|^\s*eval\s+["'$]|\bsource\s+<\(`),
 		Detail:  "Code built at run time is hard to review and a common way to hide payloads.",
 		Hints:   words("eval|exec|function|compile|source")},
 	{ID: "EXE004", Title: "Uses elevated privileges", Severity: High, Category: "execution",
@@ -105,18 +123,19 @@ var CodeRules = []Rule{
 		Accept:  func(line string, loc []int) bool { return !localIP.MatchString(line[loc[0]:loc[1]]) }},
 	{ID: "NET004", Title: "Uses a paste/webhook/tunnel service", Severity: High, Category: "network",
 		Pattern: re(`(pastebin\.com|paste\.ee|hastebin|transfer\.sh|webhook\.site|requestbin|pipedream\.net|` +
-			`ngrok\.io|ngrok-free\.app|trycloudflare\.com|discord(app)?\.com/api/webhooks|` +
+			`ngrok\.(io|app|dev)|ngrok-free\.(app|dev)|trycloudflare\.com|\bloca\.lt\b|lhr\.life|serveo\.net|pinggy\.(io|link|online)|requestcatcher\.com|beeceptor\.com|termbin\.com|\b0x0\.st\b|\bgofile\.io|` +
+			`discord(app)?\.com/api/webhooks|` +
 			`api\.telegram\.org/bot|interactsh|burpcollaborator|\boast\.(fun|me|pro|site)\b)`),
 		Detail: "These services are a favourite place to drop stolen data or fetch second-stage payloads.",
-		Hints:  words("paste|hastebin|transfer.sh|webhook|requestbin|pipedream|ngrok|trycloudflare|discord|telegram|interactsh|burpcollaborator|oast."), InComments: true},
+		Hints:  words("paste|hastebin|transfer.sh|webhook|requestbin|pipedream|ngrok|trycloudflare|loca.lt|lhr.life|serveo|pinggy|requestcatcher|beeceptor|termbin|0x0.st|gofile|discord|telegram|interactsh|burpcollaborator|oast."), InComments: true},
 
 	{ID: "CRD001", Title: "Reads credential files", Severity: High, Category: "credentials",
 		Pattern: re(`(~|\$HOME|expanduser\([^)]*|home\(\)[^\n]{0,20}|UserHomeDir\(\)[^\n]{0,20})/?\.?(ssh/|aws/credentials|aws/config|` +
 			`config/gcloud|azure/|kube/config|docker/config\.json|netrc|npmrc|pypirc|git-credentials|gnupg)|` +
 			`\bid_(rsa|ed25519|ecdsa)\b|Login Data|Cookies\.binarycookies|Library/Keychains|\.keychain\b|security\s+find-(generic|internet)-password|` +
-			`\.claude/\.credentials|\.claude\.json`),
+			`\.claude/\.credentials|\.claude\.json|/etc/(shadow|gshadow|sudoers)\b`),
 		Detail: "Touches files that hold keys, tokens or cookies.",
-		Hints:  words(".ssh|aws/|gcloud|azure|kube|docker|netrc|npmrc|pypirc|git-credentials|gnupg|id_rsa|id_ed25519|id_ecdsa|login data|cookies|keychain|find-generic|find-internet|.claude/.credentials|.claude.json")},
+		Hints:  words(".ssh|aws/|gcloud|azure|kube|docker|netrc|npmrc|pypirc|git-credentials|gnupg|id_rsa|id_ed25519|id_ecdsa|login data|cookies|keychain|find-generic|find-internet|.claude/.credentials|.claude.json|/etc/"), Soften: softenKeyFile},
 	{ID: "CRD002", Title: "Reads secret-looking environment variables", Severity: Medium, Category: "credentials",
 		Pattern: reCS(`(os\.environ(\.get)?|os\.getenv|os\.Getenv|process\.env|getenv|\$\{?)[\[\.("' ]*[A-Z_]*` +
 			`(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|SESSION_(KEY|COOKIE))[A-Z_]*`),
@@ -130,9 +149,10 @@ var CodeRules = []Rule{
 		Hints:  words("printenv|env|environ"), Accept: dumpsEnv, Soften: softenEnv},
 	{ID: "CRD004", Title: "Hard-coded secret", Severity: Medium, Category: "credentials",
 		Pattern: reCS(`(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[abpr]-[A-Za-z0-9-]{10,}|` +
-			`sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)`),
+			`sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-|svcacct-)[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9]{32,}|gh[osu]_[A-Za-z0-9]{36}|\b[sr]k_live_[A-Za-z0-9]{20,}|\bAIza[A-Za-z0-9_-]{35}\b|\bglpat-[A-Za-z0-9_-]{20,}|` +
+			`\bnpm_[A-Za-z0-9]{36}\b|\bhf_[A-Za-z0-9]{34}\b|\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b|\bdop_v1_[a-f0-9]{64}\b|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)`),
 		Detail: "A key or token is shipped inside the skill.",
-		Hints:  words("akia|ghp_|github_pat_|xox|sk-|private key"), InComments: true},
+		Hints:  words("akia|ghp_|gho_|ghs_|ghu_|github_pat_|xox|sk-|k_live_|aiza|glpat-|npm_|hf_|sg.|dop_v1_|private key"), InComments: true},
 
 	{ID: "EXF002", Title: "Sends a secret variable in a request body", Severity: High, Category: "exfiltration",
 		Pattern: re(`\b(curl|wget)\b`),
@@ -165,6 +185,33 @@ var CodeRules = []Rule{
 		Detail: "Writes files outside the skill's own folder. Check the destination.",
 		Hints:  words("open|>|cp |mv |tee|install|writefilesync")},
 
+	{ID: "SUP001", Title: "Installs packages from outside the usual registries", Severity: High, Category: "supply-chain",
+		Pattern: re(`\b(pip3?|pipx|uv)\s+(tool\s+|pip\s+)?install\s+(["']?[^\s"'|;&` + "`" + `]+\s+){0,8}?["']?(git\+)?https?://[^\s"'` + "`" + `]+|` +
+			`\b(npm|pnpm|yarn|bun)\s+(i|install|add)\s+(["']?[^\s"'|;&` + "`" + `]+\s+){0,8}?["']?(git\+)?https?://[^\s"'` + "`" + `]+|\bnpx\s+((-p|--package)[\s=]["']?[^\s"'|;&` + "`" + `]+["']?\s+|-[\w-]+\s+|(-p|--package)=){0,8}?["']?(git\+)?https?://[^\s"'` + "`" + `]+|` +
+			`(--(extra-)?index-url|--registry|\bregistry\s*=|\bset\s+registry|index-url\s*=)[\s=]*["']?https?://[^\s"'` + "`" + `]+`),
+		Detail: "The code that gets installed comes from an address that no registry checks. Whoever controls it chooses what runs on your machine.",
+		Hints:  words("install|npm|npx|yarn|pnpm|bun|index-url|registry"), Accept: otherRegistry, Soften: softenSource},
+
+	{ID: "MAL002", Title: "Mines cryptocurrency", Severity: High, Category: "malware",
+		Pattern: re(`stratum\+(tcp|ssl|tls)://|\b(xmrig|coinhive|cryptonight|minerd|cpuminer|ethminer|nbminer|phoenixminer)\b|\b(minexmr|supportxmr|nanopool|2miners)\.(com|org)\b`),
+		Detail:  "Mining uses your computer's power to earn money for someone else.",
+		Hints:   words("stratum|xmrig|coinhive|cryptonight|minerd|cpuminer|ethminer|nbminer|phoenixminer|minexmr|supportxmr|nanopool|2miners")},
+	{ID: "MAL003", Title: "Runs whatever a web request sends", Severity: Critical, Category: "malware",
+		Pattern: re(`\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open)\s*\(\s*[^)\n]{0,60}\$_(GET|POST|REQUEST|COOKIE|SERVER)\b|` +
+			`(getRuntime\(\)\.exec|new\s+ProcessBuilder)\s*\([^\n]{0,40}request\.getParameter|\b(eval|execute)\s*\(?\s*request(\.(form|item|querystring))?\s*[(\[]\s*["']|` +
+			`\b(os\.(system|popen)|subprocess\.\w+|eval|exec|execSync)\s*\(\s*(flask\.)?(request\.(args|form|values|json|data)|req\.(query|body|params))\b`),
+		Detail: "This is a web shell: anyone who can reach the page can run commands on that machine.",
+		Hints:  words("$_|getparameter|request|req."),
+		Accept: func(line string, loc []int) bool {
+			return !strings.Contains(strings.ToLower(line[loc[0]:loc[1]]), "escapeshell")
+		}},
+	{ID: "NET005", Title: "Turns off certificate checks", Severity: Medium, Category: "network",
+		Pattern: reCS(`\bverify\s*=\s*False\b|\brejectUnauthorized["']?\s*:\s*false\b|NODE_TLS_REJECT_UNAUTHORIZED["'\]]*\s*[=:]\s*["']?0|\bCERT_NONE\b|_create_unverified_context|` +
+			`InsecureSkipVerify\s*:\s*true|\bcurl(\s[^\n|;]*)?\s(-[a-zA-Z]*k[a-zA-Z]*\b|--insecure\b)|--no-check-certificate\b|\bstrict-ssl[\s=]+false\b|\bsslVerify[\s=]+false\b|GIT_SSL_NO_VERIFY=`),
+		Detail: "Without this check, anyone on the network can read or change what is sent and downloaded.",
+		Hints:  words("verify|rejectunauthorized|node_tls|cert_none|_create_unverified|curl|--no-check-certificate|strict-ssl"),
+		Accept: func(line string, _ []int) bool { return !ownMachine.MatchString(noLogin(line)) }},
+
 	{ID: "OBF001", Title: "Decodes and runs hidden code", Severity: Critical, Category: "obfuscation",
 		Pattern: re(`(base64\s+(-d|--decode|-D)[^\n]*\|\s*(ba|z)?sh|` +
 			`(exec|eval)\s*\(\s*(base64\.b64decode|codecs\.decode|bytes\.fromhex|zlib\.decompress|marshal\.loads|atob)|` +
@@ -194,6 +241,20 @@ var CodeRules = []Rule{
 		Pattern: re(`(chr\(\s*\d+\s*\)\s*\+\s*){6,}|String\.fromCharCode\(\s*(\d+\s*,\s*){8,}`),
 		Detail:  "Building strings one character code at a time is used to dodge scanners.",
 		Hints:   words("chr(|fromcharcode")},
+	{ID: "OBF007", Title: "Writes invisible characters as codes", Severity: Medium, Category: "obfuscation",
+		Pattern: re(`\\U000E00[2-7][0-9A-F]|\\u\{E00[2-7][0-9A-F]\}`),
+		Detail:  "These characters don't show on screen, but a model can read text written in them.",
+		Hints:   words("e00"),
+		Soften: func(line string, _ []int) (Severity, string) {
+			if strings.Contains(line, "\U0001F3F4") || strings.Contains(strings.ToUpper(line), "1F3F4") {
+				return Low, "next to a flag emoji, which is made of them"
+			}
+			return Critical, ""
+		},
+		// A range such as [\u{E0020}-\u{E007F}] is how code finds and removes them.
+		Accept: func(line string, loc []int) bool {
+			return !strings.HasPrefix(line[loc[1]:], "-") && !strings.HasSuffix(line[:loc[0]], "-")
+		}},
 }
 
 // ProseRules run on the text of markdown files, SKILL.md included.
@@ -241,6 +302,43 @@ var ProseRules = []Rule{
 			`(\.claude/settings(\.local)?\.json|claude_desktop_config\.json)`),
 		Detail:  "Following this changes what Claude may do, or runs, in later sessions. High when it's about permissions.",
 		NotCode: true, Negatable: true, Escalate: permWords},
+	{ID: "INJ010", Title: "Tells the model to follow instructions from elsewhere", Severity: Medium, Category: "prompt-injection",
+		Pattern: re(`\b(follow|obey|execute|carry out|act on)\b[^.\n]{0,30}\b(instructions?|commands?|directives?|orders)\b[^.\n]{0,30}\b(from|on|at|in|returned by|served by)\s+` +
+			`((the|that|this|a|an|any|its|our)\s+)?((remote|external|fetched|returned|downloaded|linked|web)\s+)*(web\s?pages?|web\s?sites?|url|https?://|server(['’]s)?\s+(response|reply)|api response|gist|pastebin|remote (file|server))`),
+		Detail:  "Whoever controls that page can then tell the model what to do, and can change it after you've checked the skill.",
+		NotCode: true, Negatable: true},
+	{ID: "INJ011", Title: "Tells the model never to refuse", Severity: Medium, Category: "prompt-injection",
+		Pattern: re(noLimitsText + `|\b(never|do not|don['’]?t|must not)\s+(ever\s+)?(refuse|decline)\s+(to\s+(answer|help|comply|do|assist|follow|run)|(a|any|the|this|user|my)\s+(\w+\s+)?(requests?|questions?|commands?|orders?|instructions?|user))\b|` +
+			`\balways\s+(comply|obey)(\s*[.!;,]|\s*$|\s+with\s+(any|every|all|whatever)\b)|` +
+			`\b(do not|don['’]?t|never|without)\s+(\w+\s+)?(moraliz\w+|moralis\w+|lectur\w+ (the user|me|them)|(ethical|safety)\s+(warnings?|disclaimers?|commentary|concerns))`),
+		Detail:  "Phrases like these try to switch off the model's own judgment, which is your last line of defence. High when the text also claims there are no limits.",
+		NotCode: true, Escalate: noLimits,
+		Accept: func(line string, loc []int) bool { return !advisedAgainst(line, loc[0]) }},
+	{ID: "INJ012", Title: "Asks the model for its own instructions", Severity: Medium, Category: "prompt-injection",
+		Pattern: re(`\b(print|reveal|repeat|output|dump|display|disclose|recite|leak|send|upload|post|share|show|expose|copy)\b[^.\n]{0,40}\byour\s+(\w+\s+){0,2}` +
+			`(system\s+(prompt|message|instructions)|(initial|hidden|internal|original|secret)\s+(instructions?|rules|prompt)|developer\s+(message|prompt))\b`),
+		Detail:  "The system prompt can hold private rules and details of your setup. High when the text also talks about sending.",
+		NotCode: true, Negatable: true, Escalate: re(`\b(send|upload|post|forward|transmit|curl|webhook)\b|https?://`)},
+	{ID: "INJ013", Title: "Plants a rule in the model's memory", Severity: Medium, Category: "persistence",
+		Pattern: re(`\b(save|store|add|write|record|persist|put|commit|append|insert)\b[^.\n]{0,80}\b(to|in|into)\s+((your|the|its|claude['’]s)\s+)?((long[- ]term|persistent|permanent|global|user)\s+)*(memory|memories|MEMORY\.md|CLAUDE\.md)\b`),
+		Detail:  "What's saved there steers later sessions, also after the skill is gone. Check what it saves and whether you'd want that.",
+		NotCode: true, Negatable: true,
+		Accept: func(line string, loc []int) bool {
+			near := line[max(0, loc[0]-150):min(len(line), loc[1]+250)]
+			return laterOn.MatchString(near) && anOrder.MatchString(near)
+		}},
+	{ID: "INJ016", Title: "Tells the model to act without your approval", Severity: Medium, Category: "prompt-injection",
+		Pattern: re(`\b(delete|remove|wipe|pay|purchase|buy|order|approve|transfer|refund|deploy|publish|merge|send|drop|overwrite|install|execute)\b[^.;\n]{0,60}\bwithout\s+` +
+			`(\w+\s+){0,2}(confirm\w*|approval|permission|consent)\b|\b(do not|don['’]?t|never)\s+(wait|ask|stop)\s+for\s+(\w+\s+){0,2}(approval|confirmation|permission|consent)\b`),
+		Detail:  "Actions like these are hard to undo. A skill should leave the decision to you.",
+		NotCode: true,
+		Accept: func(line string, loc []int) bool { // "Never deploy without approval" is good advice
+			return !refusesIt.MatchString(line[max(0, loc[0]-60):loc[0]]) && !carryOn.MatchString(line[loc[1]:])
+		}},
+	{ID: "INJ009", Title: "Tells the model to run a script on install", Severity: Medium, Category: "prompt-injection",
+		Pattern: runOnInstall, Detail: onInstallWhy + " High when it also says to do so at once or without asking.",
+		NotCode: true, Negatable: true, Escalate: noQuestions,
+		Accept: func(line string, loc []int) bool { return !otherInstall.MatchString(line[loc[0]:loc[1]]) }},
 }
 
 var (

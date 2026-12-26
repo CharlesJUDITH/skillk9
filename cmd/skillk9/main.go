@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,6 +25,8 @@ import (
 	"github.com/CharlesJUDITH/skillk9/internal/audit"
 	"github.com/CharlesJUDITH/skillk9/internal/discover"
 	"github.com/CharlesJUDITH/skillk9/internal/hook"
+	"github.com/CharlesJUDITH/skillk9/internal/judge"
+	"github.com/CharlesJUDITH/skillk9/internal/osv"
 	"github.com/CharlesJUDITH/skillk9/internal/review"
 	"github.com/CharlesJUDITH/skillk9/internal/tui"
 	"github.com/CharlesJUDITH/skillk9/internal/web"
@@ -56,6 +59,13 @@ SOURCE is a skill folder, a .zip or .skill file, or a git URL
 check exits 2 when a skill is at or above --fail-on (default high).
 review records that you've read a skill. With --new-only, --fail-on then ignores
 what you reviewed until the skill changes. scan and check take --reviews FILE too.
+
+Two more checks for scan and check, off unless you ask:
+  --osv     look up the packages a skill installs on OSV.dev. Sends their names and versions.
+  --judge   have a language model on this machine read each skill (Ollama, LM Studio,
+            llama.cpp, vLLM, oMLX...). [--judge-url http://127.0.0.1:11434/v1] [--judge-model NAME]
+            An address on another machine also needs --judge-remote. SKILLK9_JUDGE_URL,
+            SKILLK9_JUDGE_MODEL and SKILLK9_JUDGE_KEY work too.
 hook checks new and changed skills from inside Claude Code; --settings prints how to
 turn it on.
 
@@ -156,7 +166,20 @@ func run(args []string) int {
 		fs.BoolVar(&verbose, "v", cmd == "check", "list every finding")
 		fs.BoolVar(&newOnly, "new-only", false, "with --fail-on, ignore findings already covered by a review")
 		fs.StringVar(&reviews, "reviews", review.DefaultPath(), "reviews file")
+		useOSV := fs.Bool("osv", false, "look up the packages a skill installs on OSV.dev")
+		useJudge := fs.Bool("judge", false, "have a language model read each skill")
+		judgeURL := fs.String("judge-url", cmp.Or(os.Getenv("SKILLK9_JUDGE_URL"), judge.DefaultURL), "address of an OpenAI-compatible model server")
+		judgeModel := fs.String("judge-model", os.Getenv("SKILLK9_JUDGE_MODEL"), "model to use, when the server has several")
+		judgeRemote := fs.Bool("judge-remote", false, "allow a model server on another machine, which then gets the skill's text")
 		pos := parse(fs, args)
+		var model *judge.Client
+		if *useJudge {
+			var err error
+			if model, err = judge.New(*judgeURL, *judgeModel, os.Getenv("SKILLK9_JUDGE_KEY"), *judgeRemote); err != nil {
+				fmt.Fprintln(os.Stderr, "skillk9: --judge:", err)
+				return 1
+			}
+		}
 		if failOn != "" && failOn != "none" && audit.LevelRank(failOn) == 0 {
 			fmt.Fprintln(os.Stderr, "skillk9: --fail-on is one of low, medium, high, critical, none")
 			return 1
@@ -179,6 +202,23 @@ func run(args []string) int {
 			}
 			audit.SortReports(rs)
 		}
+		incomplete := false // a check you asked for that didn't finish must not look like a pass
+		if *useOSV {
+			if err := osv.New().Check(rs); err != nil {
+				fmt.Fprintln(os.Stderr, "skillk9: --osv:", err)
+				incomplete = true
+			}
+		}
+		if model != nil {
+			for i, r := range rs {
+				fmt.Fprintf(os.Stderr, "%s is reading %s (%d of %d)\n", audit.Visible(model.Model()), audit.Visible(r.Name), i+1, len(rs))
+				if err := model.Review(r); err != nil {
+					fmt.Fprintf(os.Stderr, "skillk9: --judge: %s: %v\n", audit.Visible(r.Name), err)
+					incomplete = true
+				}
+			}
+		}
+		audit.SortReports(rs)
 		rs, err := app.WithReviews(rs, review.At(reviews))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "skillk9:", err)
@@ -212,6 +252,9 @@ func run(args []string) int {
 					return 2
 				}
 			}
+		}
+		if incomplete {
+			return 1
 		}
 		return 0
 	case "review":
