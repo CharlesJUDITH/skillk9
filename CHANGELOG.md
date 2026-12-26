@@ -11,6 +11,30 @@
 - The Claude Code hook also reports new and changed plugins when a session starts.
 - New rules: `HOK001`, `HOK002`, `MCP001` to `MCP003`, `MON001`, `MOD001`, `LSP001`, `PKG001` to
   `PKG003`, `PTH001`, `PTH002`, `PLG001` to `PLG005` and `SIZ004`.
+- Catches the pattern of the December 2026 skills.sh campaign: `INJ009`, a skill that tells the model
+  to run a script on install; `OBF004`, a script that unpacks hidden data and runs it; and `EXE007`,
+  text run as code with Node's `vm`. A line such as `!node "…"` counts as running at load time.
+- Follows values through Python, JavaScript, TypeScript and shell scripts, across a skill's files:
+  `EXF003` (a secret it reads is sent out), `EXE008` (runs what it downloads), `OBF005` (hides the name of a
+  risky function), `OBF006` (hides the address it contacts) and `CRD006` (prints secrets).
+- `--osv` looks up the packages a skill installs on OSV.dev (`VUL001`, `VUL002`). Off by default.
+- `--judge` has a language model on your own machine read each skill (`AI001` to `AI003`). Off by default.
+- New rules: `SUP001`, packages from outside the usual registries; `INJ010`, instructions taken from a web
+  page; `OBF007`, invisible characters written as codes; `MAL001`, the shape of ransomware.
+- New rules for the model's own behaviour: `INJ011`, never refuse; `INJ012`, reveal its instructions; `INJ013`, a rule
+  planted in memory; `INJ016`, act without your approval.
+- New rules for what's kept out of sight: `BIN003`, compiled Python in `__pycache__`; `INJ014`, text after a long blank
+  stretch; `INJ015`, letters from another alphabet. The other frontmatter fields are read too.
+- New rules: `MAL002`, crypto miners; `MAL003`, web shells; `NET005`, certificate checks turned off; `SUP002`, package names
+  one letter off a well-known one.
+- Checks what a skill says about itself: `INJ017`, orders hidden in a tool's or skill's description (frontmatter, JSON, Python and
+  JavaScript); `PRM009`, code that does more than the declared permissions; `PRM010`, asking for every permission; `PRM011`,
+  code that breaks a promise such as "works offline".
+- `EXE009`, code loaded by name or path; `SUP003`, a note on packages without a fixed version. More disguised ways to run code are followed.
+- More tunnel services and key formats are known, and `/etc/shadow` and `/etc/sudoers` count as key files.
+- Fixed: writing `~/.npmrc` was rated like reading a key, which could make a harmless setup script critical.
+- Fixed: an address with a user name, such as `https://known.example:x@other.example`, was taken for the first name instead of the
+  host it goes to.
 - Fixed: commands more than 5,000 characters into a line weren't checked.
 - Skill folders named in a plugin's manifest are found, not only `skills/`.
 - Scans run in parallel.

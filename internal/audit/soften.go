@@ -67,6 +67,48 @@ func softenDelete(line string, loc []int) (Severity, string) {
 	return Critical, ""
 }
 
+const onlyWritten = "written, not read"
+
+var writesInto = regexp.MustCompile(`(>\s*|\btee\s+(-a\s+)?|\btouch\s+)["']?(\$HOME|\$\{HOME\}|~)?/?\.?$`)
+
+// softenKeyFile: "cat > ~/.npmrc" sets up a tool. It reads no key.
+func softenKeyFile(line string, loc []int) (Severity, string) {
+	m := line[loc[0]:loc[1]]
+	if strings.HasSuffix(strings.ToLower(m), "rc") && writesInto.MatchString(line[:loc[0]]) {
+		return Medium, onlyWritten
+	}
+	return Critical, ""
+}
+
+var (
+	webAddress  = re(`https?://([^/?#\s"'` + "`" + `:]+)[^\s"'` + "`" + `]*$`)
+	usualSource = regexp.MustCompile(`^(registry\.(npmjs\.org|yarnpkg\.com)|(test\.|upload\.|files\.)?(pypi|pythonhosted)\.org|npm\.pkg\.github\.com|download\.pytorch\.org|pypi\.(nvidia\.com|python\.org)|npm\.jsr\.io|storage\.googleapis\.com|` +
+		`localhost|127\.0\.0\.1|(\w+\.)*(example|invalid|test)\.(com|org|net)|[<{$].*)$`)
+	codeHost = regexp.MustCompile(`^((www\.|codeload\.|raw\.)?(github|githubusercontent|gitlab|bitbucket)\.(com|org)|codeberg\.org|huggingface\.co|pkg\.pr\.new)$`)
+)
+
+var login = re(`(https?://)[^/?#\\\s"'` + "`" + `]*@`)
+
+// noLogin leaves the user name out of addresses: https://pypi.org:x@evil.example goes to evil.example.
+func noLogin(s string) string { return login.ReplaceAllString(s, "$1") }
+
+func otherRegistry(line string, loc []int) bool {
+	m := webAddress.FindStringSubmatch(noLogin(line[loc[0]:loc[1]]))
+	return m != nil && !usualSource.MatchString(strings.ToLower(m[1]))
+}
+
+func softenSource(line string, loc []int) (Severity, string) {
+	if printsText.MatchString(line) || searches.MatchString(line) {
+		return Low, "printed, not run"
+	}
+	if m := webAddress.FindStringSubmatch(noLogin(line[loc[0]:loc[1]])); m != nil && codeHost.MatchString(strings.ToLower(m[1])) {
+		return Low, "from a code host"
+	}
+	return Critical, ""
+}
+
+var searches = re(`^\s*(rg|grep|ag|ack)\s`)
+
 func softenInstaller(line string, loc []int) (Severity, string) {
 	if knownInstaller.MatchString(line[loc[0]:loc[1]]) {
 		return High, "a well-known installer"

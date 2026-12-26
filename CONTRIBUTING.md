@@ -42,6 +42,9 @@ secrets or a live malicious payload: rewrite hosts to `example.invalid`.
 |---|---|
 | `cmd/skillk9` | the CLI |
 | `internal/audit` | the engine: rules, scoring, SARIF |
+| `internal/flow` | follows values through Python, JavaScript and shell; `internal/audit/flows.go` turns them into findings |
+| `internal/osv` | `--osv`: looks up packages on OSV.dev |
+| `internal/judge` | `--judge`: asks a language model |
 | `internal/hook` | answers Claude Code hook events |
 | `internal/review` | which skills were reviewed, and what changed since |
 | `internal/discover` | where installed skills live |

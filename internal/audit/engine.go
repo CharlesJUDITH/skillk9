@@ -85,6 +85,18 @@ var engineRules = [][4]string{
 	{"INJ007", "high", "prompt-injection", "Invisible or direction-changing characters"},
 	{"INJ008", "high", "prompt-injection", "Hidden instructions in an HTML comment"},
 	{"EXE006", "high", "execution", "Downloads a file, then runs it"},
+	{"EXE007", "medium", "execution", "Runs text as code with Node's vm"},
+	{"OBF004", "critical", "obfuscation", "Unpacks hidden data and runs code"},
+	{"BIN003", "high", "binary", "Compiled Python that can hide code"},
+	{"INJ014", "medium", "prompt-injection", "Text pushed far out of sight"},
+	{"INJ015", "medium", "prompt-injection", "Letters that only look like the usual ones"},
+	{"INJ017", "high", "prompt-injection", "Gives orders in a tool's or skill's description"},
+	{"PRM009", "high", "permissions", "Its code does more than its permissions say"},
+	{"PRM010", "medium", "permissions", "Asks for every permission"},
+	{"PRM011", "medium", "permissions", "Its code does what its text says it doesn't"},
+	{"SUP003", "info", "supply-chain", "Packages without a fixed version"},
+	{"SUP002", "medium", "supply-chain", "Package name is one letter off a well-known one"},
+	{"MAL001", "critical", "malware", "Encrypts files and asks for payment"},
 	{"EXF001", "critical", "exfiltration", "Reads secrets and sends data over the network"},
 	{"SYM001", "high", "filesystem", "Symlink points outside the skill"},
 	{"BIN001", "high", "binary", "Bundled binary"},
@@ -410,6 +422,7 @@ func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int,
 		}
 		// Claude sees the description in every session, so it gets the same checks as the body.
 		scanProse([]string{strings.Join(strings.Fields(desc), " ")}, nil, f, c, 0)
+		scanToolText(desc, f, 1, true, c)
 		if n < 20 {
 			c.add("SKL013", "Description is very short", Info, "format", f, 1, desc,
 				"Short descriptions trigger unreliably. Say what it does and when to use it.")
@@ -438,6 +451,8 @@ func checkFrontmatter(fm map[string]any, errCode, dirname string, bodyLines int,
 	}
 
 	checkPermissions(fm, f, c)
+	checkInstallFields(fm, f, c)
+	scanFields(fm, f, c)
 	bg := strings.ToLower(str(fm["background"]))
 	if strings.EqualFold(str(fm["context"]), "fork") && bg != "false" && bg != "no" && bg != "0" && bg != "off" {
 		c.add("PRM007", "Runs as a background subagent", Info, "permissions", f, 1, "",
@@ -521,7 +536,7 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 				case ctx.lang == "json" && denied(lines, i, loc[1]):
 					sev, why = Low, "blocked by a deny or ask rule"
 				default:
-					hits[r.ID] = true
+					found := true
 					if r.Mention && !alwaysCfg.MatchString(line[loc[0]:loc[1]]) && !strings.Contains(strings.ToLower(line[loc[0]:loc[1]]), "crontab") {
 						sev, why = mentionSeverity(lines, i, sev)
 					}
@@ -530,8 +545,11 @@ func scanCode(text, rel string, c *collector, offset int, ctx codeCtx) map[strin
 					}
 					if r.Soften != nil {
 						if s, w := r.Soften(line, loc); w != "" && s < sev {
-							sev, why = s, w
+							sev, why, found = s, w, w != onlyWritten
 						}
+					}
+					if found {
+						hits[r.ID] = true
 					}
 				}
 				title := r.Title
@@ -672,6 +690,8 @@ func scanProse(lines []string, blocks []fence, rel string, c *collector, offset 
 				"Zero-width, bidi-override or tag characters can hide instructions that you can't see but Claude reads.")
 		}
 	}
+	scanPadding(lines, blocks, rel, c, offset)
+	scanLookalikes(lines, rel, c, offset)
 	text := strings.Join(lines, "\n")
 	for _, m := range htmlComment.FindAllStringSubmatchIndex(text, -1) {
 		at := lineAt(text, m[0])
@@ -692,6 +712,7 @@ func scanMarkdown(text, rel string, c *collector, offset int) {
 	blocks := fences(lines)
 	scanProse(lines, blocks, rel, c, offset)
 	scanLoose(lines, blocks, rel, c, offset)
+	scanBangLines(lines, blocks, rel, c, offset)
 	scanDownloads(markdownLines(lines, blocks, offset), rel, c, "in instructions", false)
 	for _, m := range dynamicInline.FindAllStringSubmatchIndex(text, -1) {
 		start := m[4] - 2 // the "!`"
@@ -861,6 +882,7 @@ func AuditSkill(root, source, origin string) *Report {
 
 	var files []FileEntry
 	var scripts []string
+	var flows []code
 	var total int64
 	hosts := map[string]bool{}
 	scriptText := map[string]string{} // only needed to tell whether a test file is used
@@ -921,13 +943,19 @@ func AuditSkill(root, source, origin string) *Report {
 		switch {
 		case e.rel == "SKILL.md":
 			scanMarkdown(body, e.rel, c, bodyStart-1)
+			flows = append(flows, flowBlocks(body, e.rel, bodyStart-1)...)
 		case fe.Kind == "markdown":
 			scanMarkdown(text, e.rel, c, 0)
+			flows = append(flows, flowBlocks(text, e.rel, 0)...)
 		case fe.Kind == "script":
 			scripts = append(scripts, e.rel)
 			ctx := codeCtx{lang: scriptLang(e.rel, text), test: loneTest(e.rel, body, scriptText)}
 			checkCombination(c, scanCode(text, e.rel, c, 0, ctx), e.rel, 0)
 			scanDownloads(sourceLines(text, ctx.lang, 0), e.rel, c, "", ctx.test)
+			scanLoader(text, e.rel, ctx.lang, c, ctx.test)
+			scanRansom(text, e.rel, c, ctx.test)
+			scanToolCode(text, e.rel, ctx.test, c)
+			flows = append(flows, flowScript(e.rel, text, ctx.test)...)
 			scanHiddenInCode(text, e.rel, c, false)
 		default:
 			if fe.Executable {
@@ -936,11 +964,16 @@ func AuditSkill(root, source, origin string) *Report {
 			checkCombination(c, scanCode(text, e.rel, c, 0, codeCtx{lang: dataLang(e.rel)}), e.rel, 0)
 			scanDownloads(sourceLines(text, "", 0), e.rel, c, "", false)
 			scanHiddenInCode(text, e.rel, c, true)
+			if strings.EqualFold(path.Ext(e.rel), ".json") {
+				scanToolFile(text, e.rel, c)
+			}
 		}
 		if fe.Kind == "script" || fe.Kind == "text" {
 			collectHosts(text, hosts)
 		}
 	}
+	scanFlows(flows, c)
+	scanBytecode(real, source == "pre-install", nil, c)
 	if total > MaxTotalBytes {
 		c.add("SIZ001", "Skill is very large", Medium, "size", "", 0, fmt.Sprintf("%d bytes", total), "")
 	}
@@ -969,6 +1002,9 @@ func AuditSkill(root, source, origin string) *Report {
 	}
 	r := &Report{ID: SkillID(shown, source), Name: name, Description: str(fm["description"]), Root: shown, Source: source,
 		Origin: origin, Frontmatter: fm, Files: files, TotalSize: total}
+	texts := Text(r)
+	scanPackages(texts, c)
+	checkPromises(fm, r.Description+". "+body, texts, c)
 	r.finish(c)
 	return r
 }
@@ -1004,6 +1040,7 @@ func addHosts(hosts map[string]bool, c *collector) {
 
 func collectHosts(text string, hosts map[string]bool) {
 	for _, u := range urlRe.FindAllString(text, -1) {
+		u = noLogin(u)
 		h := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
 		hosts[strings.SplitN(strings.SplitN(h, "/", 2)[0], ":", 2)[0]] = true
 	}
