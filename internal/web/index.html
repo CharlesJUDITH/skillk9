@@ -317,7 +317,7 @@ function keepFocus(fn){
 function renderTop(vis){
   const n = data.summary.levels || {}, todo = data.skills.filter(needsLook).length, all = data.skills.length;
   $("warn").hidden = !data.review_error; $("warn").textContent = data.review_error ? `Reviews aren't shown: ${data.review_error}` : "";
-  $("subline").textContent = !all ? "No skills found" : todo ? `${todo} of ${tally(data.skills)} need${todo===1?"s":""} a look` : `None of ${tally(data.skills)} need a look`;
+  $("subline").textContent = !all ? "No skills found" : todo ? `${todo} need${todo===1?"s":""} a look, out of ${tally(data.skills)}` : `None of ${tally(data.skills)} need a look`;
   $("levels").innerHTML = `<button class="pill" type="button" data-look="1" aria-pressed="${look}" ${todo||look?"":"disabled"}>Needs a look <b class="num">${todo}</b></button>` + LV.map(l => `<button class="pill ${l}" type="button" data-lv="${l}" aria-pressed="${level===l}" ${n[l]?"":"disabled"}><span class="sq"></span>${cap(l)} <b class="num">${n[l]||0}</b></button>`).join("") +
     (vis.length !== all ? `<span class="shown num">Showing ${vis.length} of ${all}</span><button class="link" type="button" data-act="clear">Show all</button>` : "");
   $("map").setAttribute("aria-label", `Risk map, one square per skill or plugin: ${LV.map(l=>`${n[l]||0} ${l}`).join(", ")}. The list below has the same ones.`);
