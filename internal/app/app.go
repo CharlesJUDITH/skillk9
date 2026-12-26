@@ -75,6 +75,9 @@ func AuditSource(src string, keep, allowFileGit bool) ([]*audit.Report, error) {
 	plugins := discover.FindPlugins(f.Root)
 	for _, p := range plugins {
 		r := audit.AuditPlugin(p.Dir, p.Name, "pre-install", src, p.Skills, p.Entry)
+		if p.Shared { // they share a manifest too, so its name wouldn't tell them apart
+			r.Name = p.Name
+		}
 		if rel, _ := filepath.Rel(f.Root, p.Dir); rel != "." {
 			r.Origin = src + " :: " + filepath.ToSlash(rel)
 		}
