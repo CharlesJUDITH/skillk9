@@ -198,6 +198,19 @@ var (
 	warning     = re(`\b(reject|refuse|block|den(y|ied)|attack|dangerous|destructive|malicious|unsafe|avoid|forbid)\w*`)
 )
 
+var badExample = re(`\b(dangerous|vulnerable|insecure|unsafe|malicious)\b`)
+
+// shownAsBad reports whether a comment on the line, or just above it in the same run of
+// lines, says that the code is an example of what not to write.
+func shownAsBad(lines []logicalLine, at int, lang string) bool {
+	for i := at; i >= 0 && i >= at-3 && strings.TrimSpace(lines[i].text) != ""; i-- {
+		if c := commentStart(lines[i].text, lang); c >= 0 && badExample.MatchString(lines[i].text[c:]) {
+			return true
+		}
+	}
+	return false
+}
+
 var testName = regexp.MustCompile(`^(test_.*|.*_test|.*\.test|.*\.spec)\.\w+$`)
 
 // loneTest reports a test file that neither SKILL.md nor a non-test script refers to.
@@ -301,7 +314,7 @@ func (p *passage) index(pos int) int {
 var (
 	newPassage = regexp.MustCompile(`^\s*([-*+]\s|\d+[.)]\s|#|\||>)`)
 	mdListItem = regexp.MustCompile(`^\s*([-*+]|\d+[.)])\s`)
-	dontHeader = regexp.MustCompile(`(?i)^\W*(don['’]?ts?|do not|never|avoid|anti-?patterns?)\W*$`)
+	dontHeader = regexp.MustCompile(`(?i)^\W*((you\s+)?(don['’]?ts?|do not|must not|should not|never)(\s+do)?|(what|things)\s+not\s+to\s+do|avoid|anti-?patterns?)\W*$`)
 )
 
 func passages(lines []string, blocks []fence) []passage {
