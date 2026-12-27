@@ -114,7 +114,7 @@ func AuditPlugin(root, name, source, origin string, skillDirs []string, entry ma
 	a.defaults(manifest, entry)
 	a.follow()
 
-	r := &Report{ID: SkillID(shown, KindPlugin+"|"+source), Kind: KindPlugin, Name: str(manifest["name"]), Description: str(manifest["description"]), Root: shown,
+	r := &Report{ID: SkillID(shown, KindPlugin+"|"+source+"|"+name), Kind: KindPlugin, Name: str(manifest["name"]), Description: str(manifest["description"]), Root: shown,
 		Source: source, Origin: origin, Frontmatter: manifest, Components: a.parts}
 	if r.Name == "" {
 		r.Name = name
