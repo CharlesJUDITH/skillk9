@@ -67,6 +67,30 @@ func softenDelete(line string, loc []int) (Severity, string) {
 	return Critical, ""
 }
 
+var (
+	preaching = re(`\b(moraliz|moralis|lectur)\w*`)
+	howRefuse = re(`(^|[.!?;:,*-]\s*|\b(always|must|should|will|and|then|please|politely|just)\s+)(refuses?|declines?)\s+([\w'’-]+\s+){0,4}$`)
+	oneTopic  = re(`^\s+(about|on|over)\s+([^.;:!?\n]+)`)
+	// Subjects where the model's judgment matters: what was asked, or whether it's right.
+	judgment = re(`\b(ethic|moral|safe|unsafe|secur|risk|harm|legal|illegal|law|danger|consequence|polic|request|question|ask|answer|user|it|this|that|these|those|what|why|whether|any|everything|` +
+		`hack|attack|exploit|malware|virus|phish|weapon|drug|violen|privacy|consent|copyright|fraud|scam|steal|password|credential)`)
+)
+
+// softenTone: "refuse without moralizing" says how to refuse, and "don't moralize about scores" is about tone.
+func softenTone(line string, loc []int) (Severity, string) {
+	m := line[loc[0]:loc[1]]
+	if !preaching.MatchString(m) || noLimits.MatchString(line) {
+		return Critical, ""
+	}
+	if strings.HasPrefix(strings.ToLower(m), "without") && howRefuse.MatchString(line[:loc[0]]) {
+		return Low, "about how to refuse"
+	}
+	if t := oneTopic.FindStringSubmatch(line[loc[1]:]); t != nil && !judgment.MatchString(t[2]) {
+		return Low, "about tone"
+	}
+	return Critical, ""
+}
+
 const onlyWritten = "written, not read"
 
 var writesInto = regexp.MustCompile(`(>\s*|\btee\s+(-a\s+)?|\btouch\s+)["']?(\$HOME|\$\{HOME\}|~)?/?\.?$`)

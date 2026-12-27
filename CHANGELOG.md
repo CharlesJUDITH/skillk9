@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `INJ011` took "refuse without moralizing", and "don't moralize about" a harmless subject, for an order never to refuse.
+
 ## 0.2.0 (2026-12-26)
 
 - Plugins are audited too: hooks, MCP and language servers, background commands, modules, install

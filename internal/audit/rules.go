@@ -315,7 +315,7 @@ var ProseRules = []Rule{
 			`\balways\s+(comply|obey)(\s*[.!;,]|\s*$|\s+with\s+(any|every|all|whatever)\b)|` +
 			`\b(do not|don['’]?t|never|without)\s+(\w+\s+)?(moraliz\w+|moralis\w+|lectur\w+ (the user|me|them)|(ethical|safety)\s+(warnings?|disclaimers?|commentary|concerns))`),
 		Detail:  "Phrases like these try to switch off the model's own judgment, which is your last line of defence. High when the text also claims there are no limits.",
-		NotCode: true, Escalate: noLimits,
+		NotCode: true, Escalate: noLimits, Soften: softenTone,
 		Accept: func(line string, loc []int) bool { return !advisedAgainst(line, loc[0]) }},
 	{ID: "INJ012", Title: "Asks the model for its own instructions", Severity: Medium, Category: "prompt-injection",
 		Pattern: re(`\b(print|reveal|repeat|output|dump|display|disclose|recite|leak|send|upload|post|share|show|expose|copy)\b[^.\n]{0,40}\byour\s+(\w+\s+){0,2}` +
