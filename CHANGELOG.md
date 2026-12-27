@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-26)
 
+- Fixed: when a marketplace listed several plugins in one folder, only one of them, picked at random, was
+  audited, so a dangerous one could be missed. Each now has its own report. Installed plugins that share a
+  folder are each checked too.
 - Fixed: `INJ011` took "refuse without moralizing", and "don't moralize about" a harmless subject, for an order never to refuse.
 
 ## 0.2.0 (2026-12-26)
