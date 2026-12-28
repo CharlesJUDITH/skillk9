@@ -685,7 +685,7 @@ func scanProse(lines []string, blocks []fence, rel string, c *collector, offset 
 		}
 	}
 	for i, line := range lines {
-		if hidden(line, i == 0) != nil {
+		if hidden(dropSpellingJoiners(line), i == 0) != nil {
 			sev := High
 			if shownFence.MatchString(line) { // keeps a code fence visible inside another one
 				sev = Low
@@ -745,6 +745,9 @@ func scanMarkdown(text, rel string, c *collector, offset int) {
 
 func scanHiddenInCode(text, rel string, c *collector, dataFile bool) {
 	for i, line := range strings.Split(text, "\n") {
+		if dataFile { // in code, two names could differ only by a joiner
+			line = dropSpellingJoiners(line)
+		}
 		if hidden(line, i == 0) == nil {
 			continue
 		}

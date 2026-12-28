@@ -4,6 +4,7 @@
 
 - Install with Homebrew: `brew install CharlesJUDITH/tap/skillk9`.
 - Fixed: installed with Homebrew on Linux, `skillk9 hook --settings` gave a path that the next upgrade removes.
+- Fixed: `INJ007` took the zero-width non-joiners of normal Persian spelling for hidden characters.
 
 ## 0.2.1 (2026-12-26)
 

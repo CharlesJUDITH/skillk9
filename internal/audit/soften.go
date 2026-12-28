@@ -3,6 +3,7 @@ package audit
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Everyday uses of risky-looking commands, collected by auditing public skill
@@ -217,6 +218,26 @@ func joinEmoji(line string) string {
 		line = next
 	}
 	return line
+}
+
+// dropSpellingJoiners removes the zero-width non-joiners that Persian and other languages in
+// Arabic script spell words with. Each must stand alone, right before an Arabic letter and right
+// after a letter or digit (as in "API\u200cها"), where there's nothing for it to hide.
+func dropSpellingJoiners(line string) string {
+	const joiner = '\u200c'
+	if !strings.ContainsRune(line, joiner) {
+		return line
+	}
+	rs := []rune(line)
+	out := make([]rune, 0, len(rs))
+	for i, r := range rs {
+		if r == joiner && i > 0 && i+1 < len(rs) && unicode.Is(unicode.Arabic, rs[i+1]) && unicode.IsLetter(rs[i+1]) &&
+			(unicode.IsLetter(rs[i-1]) || unicode.IsDigit(rs[i-1]) || (rs[i-1] >= 0x64b && rs[i-1] <= 0x65f)) { // or a vowel mark
+			continue
+		}
+		out = append(out, r)
+	}
+	return string(out)
 }
 
 // dataLang is "json" for JSON files, the only data format the scanner reads closely.
