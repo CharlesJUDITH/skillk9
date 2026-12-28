@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-28)
 
 - Install with Homebrew: `brew install CharlesJUDITH/tap/skillk9`.
 - Fixed: installed with Homebrew on Linux, `skillk9 hook --settings` gave a path that the next upgrade removes.
