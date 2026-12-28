@@ -1,0 +1,32 @@
+# Offers a release through Homebrew once you publish it, by copying its formula to the tap.
+# It needs the secret TAP_TOKEN: a fine-grained token that may write the contents of
+# CharlesJUDITH/homebrew-tap, and nothing else. Without it, copy skillk9.rb from the release by hand.
+name: Homebrew
+
+on:
+  release:
+    types: [released]  # not for pre-releases
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+    steps:
+      - run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::TAP_TOKEN isn't set, so the Homebrew tap still has the previous version."
+            exit 0
+          fi
+          GH_TOKEN="$GITHUB_TOKEN" gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p skillk9.rb
+          export GH_TOKEN="$TAP_TOKEN"
+          file="repos/$GITHUB_REPOSITORY_OWNER/homebrew-tap/contents/Formula/skillk9.rb"
+          old=$(gh api "$file" --jq .sha 2>/dev/null) || old=""
+          gh api -X PUT "$file" -f message="skillk9 ${TAG#v}" \
+            -f content="$(base64 -w0 < skillk9.rb)" ${old:+-f sha="$old"} --silent
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
