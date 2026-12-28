@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Install with Homebrew: `brew install CharlesJUDITH/tap/skillk9`.
+- Fixed: installed with Homebrew on Linux, `skillk9 hook --settings` gave a path that the next upgrade removes.
+
 ## 0.2.1 (2026-12-26)
 
 - Fixed: when a marketplace listed several plugins in one folder, only one of them, picked at random, was

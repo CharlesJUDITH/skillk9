@@ -302,6 +302,24 @@ func (h Hook) save(known map[string]bool) error {
 	return review.WriteFile(h.Known, b)
 }
 
+// StablePath turns a path inside Homebrew's folder for one version, which the next upgrade
+// removes, into the link Homebrew keeps up to date. Any other path is returned as it is.
+func StablePath(exe string) string {
+	bin := filepath.Dir(exe)
+	keg := filepath.Dir(bin)                  // <prefix>/Cellar/skillk9/<version>
+	cellar := filepath.Dir(filepath.Dir(keg)) // <prefix>/Cellar
+	if filepath.Base(bin) != "bin" || filepath.Base(cellar) != "Cellar" {
+		return exe
+	}
+	link := filepath.Join(filepath.Dir(cellar), "bin", filepath.Base(exe))
+	a, err1 := os.Stat(exe)
+	b, err2 := os.Stat(link)
+	if err1 != nil || err2 != nil || !os.SameFile(a, b) {
+		return exe
+	}
+	return link
+}
+
 // Settings is what to add to Claude Code's settings.json.
 func Settings(exe string) string {
 	run := func(matcher string) []any {

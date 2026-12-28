@@ -299,7 +299,7 @@ func run(args []string) int {
 				fmt.Fprintln(os.Stderr, "skillk9:", err)
 				return 1
 			}
-			fmt.Println(hook.Settings(exe))
+			fmt.Println(hook.Settings(hook.StablePath(exe)))
 			return 0
 		}
 		if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {

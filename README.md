@@ -24,7 +24,13 @@ add, and the bundled scripts those run. See [Plugins](#plugins).
 
 ## Install
 
-Download the archive for your system from the
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```bash
+brew install CharlesJUDITH/tap/skillk9
+```
+
+Or download the archive for your system from the
 [latest release](https://github.com/CharlesJUDITH/skillk9/releases/latest), unpack it and put
 `skillk9` somewhere on your `PATH`:
 
@@ -48,7 +54,7 @@ gh attestation verify skillk9_*_darwin_arm64.tar.gz --repo CharlesJUDITH/skillk9
 
 The Windows build compiles but hasn't been used in earnest yet; reports are welcome. The macOS binaries aren't
 signed yet, so macOS may refuse to open one at first; allow it under System Settings →
-Privacy & Security, or run `xattr -d com.apple.quarantine skillk9`.
+Privacy & Security, or run `xattr -d com.apple.quarantine skillk9`. This doesn't come up with Homebrew.
 
 Or build from source with Go 1.26+:
 
@@ -356,7 +362,9 @@ scripts, since they imitate real attacks.
 
 Releases: push a tag like `v0.1.0` and the release workflow builds the binaries with GoReleaser
 and uploads them to a draft release. Check it, then publish it on GitHub. A tag like
-`v0.1.0-rc.1` is marked as a pre-release. `python3 scripts/build_demo.py` (needs `rich`) rebuilds the TUI screenshots
+`v0.1.0-rc.1` is marked as a pre-release. The release also holds the Homebrew formula, made by `scripts/brew.sh`;
+publishing it updates [the tap](https://github.com/CharlesJUDITH/homebrew-tap) if the secret `TAP_TOKEN` is set (see
+`.github/workflows/homebrew.yml`). `python3 scripts/build_demo.py` (needs `rich`) rebuilds the TUI screenshots
 and `dist/preview.html`, and the web UI screenshot if Chrome is installed. See [CONTRIBUTING.md](CONTRIBUTING.md) to add a check.
 
 ## Related tools
