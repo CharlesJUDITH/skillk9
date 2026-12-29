@@ -46,6 +46,41 @@ var (
 	shownFence = regexp.MustCompile("^\\s*\\x{200b}(```|~~~)[\\w-]*\\s*$")
 )
 
+var (
+	evalCall   = re(`(eval|exec)\s*\($`)
+	defines    = regexp.MustCompile(`(^|[^\w$.])(function\s*\*?|def|func|fn|fun)\s+$`)
+	methodHead = regexp.MustCompile(`^\s*((public|private|protected|static|async)\s+)*$`)
+	methodBody = regexp.MustCompile(`^[\w\s,:?$]*\)\s*(:\s*[\w<>]+\s*)?\{`)
+
+	// A lookup by tuple in a dict called "requests". The library can't fetch a tuple.
+	tupleKey = regexp.MustCompile(`^requests\.get\(\([^()]*,[^()]*\)\s*[,)]`)
+	// A mock server's route: a path on its own, then the function that answers it.
+	mockRoute = regexp.MustCompile(`^http\.(get|post)\(\s*["']/([^/"'\\][^"'\\]*)?["']\s*,\s*(async\s*)?\([^()]*\)\s*=>`)
+
+	aboutSecret = regexp.MustCompile(`_(CSS|LENGTH|COUNT|LIMIT|PREFIX|SUFFIX|REGEX|PATTERN)$`)
+)
+
+// runsCode is false where a function called exec or eval is defined, not called.
+func runsCode(line string, loc []int) bool {
+	m := evalCall.FindStringIndex(line[loc[0]:loc[1]])
+	if m == nil {
+		return true
+	}
+	before, after := line[:loc[0]+m[0]], line[loc[1]:]
+	return !defines.MatchString(before) && !(methodHead.MatchString(before) && methodBody.MatchString(after))
+}
+
+// goesOut is false for two calls that only look like web requests.
+func goesOut(line string, loc []int) bool {
+	return !tupleKey.MatchString(line[loc[0]:]) && !mockRoute.MatchString(line[loc[0]:])
+}
+
+// holdsSecret is false for names that describe a secret, such as MIN_PASSWORD_LENGTH, or
+// share a word with one, such as TOKENS_CSS.
+func holdsSecret(line string, loc []int) bool {
+	return !aboutSecret.MatchString(line[loc[0]:loc[1]]) || (loc[1] < len(line) && wordByte(line[loc[1]]))
+}
+
 // printed reports a match inside a string that the line only shows to the user.
 func printed(line string, loc []int) bool {
 	return printsText.MatchString(line) && !strings.ContainsAny(line, "|>`") && !strings.Contains(line, "$(") && quotedSpan(line, loc) >= 0

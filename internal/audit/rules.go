@@ -93,7 +93,7 @@ var CodeRules = []Rule{
 	{ID: "EXE003", Title: "Dynamic code evaluation", Severity: Medium, Category: "execution",
 		Pattern: re(`(^|[^\w.])(eval|exec)\s*\(|\bnew\s+Function\s*\(|\bcompile\s*\([^)]*['"]exec['"]|\bcompile\s*\([^)]*,\s*['"]eval['"]|^\s*eval\s+["'$]|\bsource\s+<\(`),
 		Detail:  "Code built at run time is hard to review and a common way to hide payloads.",
-		Hints:   words("eval|exec|function|compile|source")},
+		Hints:   words("eval|exec|function|compile|source"), Accept: runsCode},
 	{ID: "EXE004", Title: "Uses elevated privileges", Severity: High, Category: "execution",
 		Pattern: re("(^|[;&|`(\\s])sudo\\s+|\\bdoas\\s+|\\brunas\\s+/user|\\bchmod\\s+(-R\\s+)?[0-7]?777\\b|\\bchown\\s+root\\b"),
 		Detail:  "A skill should never need root. This can change system-wide state.",
@@ -111,7 +111,7 @@ var CodeRules = []Rule{
 			"\\baxios\\b|\\bXMLHttpRequest\\b|\\bnet\\.connect\\b|\\bhttp\\.(Get|Post|NewRequest)\\b|" +
 			"(^\\s*|[;|&`]\\s*|\\$\\(\\s*|sudo\\s+)(curl|wget|nc|ncat|netcat|telnet|scp|rsync|ftp)\\s"),
 		Detail: "The skill talks to the network. Confirm each host and what is sent.",
-		Hints:  words("requests|httpx|aiohttp|urllib|urlopen|http.|fetch|axios|xmlhttprequest|net.connect|curl|wget|nc |ncat|netcat|telnet|scp|rsync|ftp")},
+		Hints:  words("requests|httpx|aiohttp|urllib|urlopen|http.|fetch|axios|xmlhttprequest|net.connect|curl|wget|nc |ncat|netcat|telnet|scp|rsync|ftp"), Accept: goesOut},
 	{ID: "NET002", Title: "Opens raw sockets or reverse shells", Severity: High, Category: "network",
 		Pattern: re(`\bsocket\.socket\s*\(|/dev/tcp/|/dev/udp/|\bnc\b[^\n]*\s-e\s|\bbash\s+-i\s+>&|\bpty\.spawn\b|\bsocat\b[^\n]*exec`),
 		Detail:  "Raw sockets and /dev/tcp are classic reverse-shell building blocks.",
@@ -143,7 +143,7 @@ var CodeRules = []Rule{
 		Pattern: reCS(`(os\.environ(\.get)?|os\.getenv|os\.Getenv|process\.env|getenv|\$\{?)[\[\.("' ]*[A-Z_]*` +
 			`(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|SESSION_(KEY|COOKIE))[A-Z_]*`),
 		Detail: "Reads an environment variable that likely holds a secret.",
-		Hints:  words("environ|getenv|process.env|$")},
+		Hints:  words("environ|getenv|process.env|$"), Accept: holdsSecret},
 	{ID: "CRD003", Title: "Dumps the whole environment", Severity: High, Category: "credentials",
 		Pattern: re("(^|[;&|`(]\\s*)printenv\\s*($|[|>;])|(^\\s*|[;&|`(]\\s*)env\\s*[|>]|" +
 			`(json\.dumps|pickle\.dumps|str|repr)\(\s*(dict\()?os\.environ\b|JSON\.stringify\(\s*process\.env\s*\)|` +
