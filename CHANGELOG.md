@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed false alarms in code:
+  - `FS002` and `FS001` took a comparison such as `length > 0` for writing to a file.
+  - `EXE003` took the definition of a function called `exec` or `eval` for a call.
+  - `CRD002` took names such as `TOKENS_CSS` and `MIN_PASSWORD_LENGTH` for secrets.
+  - `NET001` took a lookup by tuple in a dict called `requests`, and a mock server's routes, for web requests.
+
 ## 0.2.2 (2026-12-28)
 
 - Install with Homebrew: `brew install CharlesJUDITH/tap/skillk9`.

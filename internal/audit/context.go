@@ -105,7 +105,9 @@ func commentStart(line, lang string) int {
 
 var (
 	notWrites = regexp.MustCompile(`[0-9&]?>>?\s*/dev/null|[0-9]?>&[0-9-]|[-=]>|>=|<[A-Za-z][\w -]*>`)
-	writeOp   = re(`>|\btee\b|\b(cp|mv|ln|rm|install)\s|\bsed\s+(-\w+\s+)*-i|\bopen\s*\([^)]*['"][wax]\+?b?\+?['"]|` +
+	// "length > 0" compares. In a shell it would write to a file called 0, which is no one's settings.
+	compares = regexp.MustCompile(`>\s*\d+\s*($|[)\]},;:?&|])`)
+	writeOp  = re(`>|\btee\b|\b(cp|mv|ln|rm|install)\s|\bsed\s+(-\w+\s+)*-i|\bopen\s*\([^)]*['"][wax]\+?b?\+?['"]|` +
 		`\bwrite_(text|bytes)\b|\b(writeFile|appendFile|copyFile|rename|unlink|symlink)|createWriteStream|\b(json|yaml|toml)\.dump\s*\(|` +
 		`\.write\s*\(|\bshutil\.|\blaunchctl\s+(load|bootstrap|enable)|\bsystemctl\s[^\n]*\benable`)
 	assigned    = regexp.MustCompile(`(?:^|[\s;(])(?:for\s+)?([A-Za-z_]\w*)\s*(?::?=|\s+in\s)`)
@@ -113,7 +115,9 @@ var (
 	listItem    = regexp.MustCompile(`^\s*[-*•]\s+`)
 )
 
-func writes(line string) bool { return writeOp.MatchString(notWrites.ReplaceAllString(line, " ")) }
+func writes(line string) bool {
+	return writeOp.MatchString(compares.ReplaceAllString(notWrites.ReplaceAllString(line, " "), " "))
+}
 
 // mentionSeverity rates a line that names a sensitive file. Changing it is what
 // matters: on the same line, or through a variable that holds the path.
