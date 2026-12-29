@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-28)
 
 - Fixed false alarms in code:
   - `FS002` and `FS001` took a comparison such as `length > 0` for writing to a file.
